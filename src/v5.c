@@ -2178,10 +2178,11 @@ static void parse_for(V5 *v)
             int nloc_before = v->nloc;
             push_var(v, var->text, &ty_int, false, false);
             v->loop_kind[v->nloop] = 1;
-            v->loop_inc[v->nloop]  = malloc(strlen(var->text) + 16);
-            if (v->loop_inc[v->nloop])
-                sprintf(v->loop_inc[v->nloop], "%s = %s + 1",
-                        var->text, var->text);
+            size_t inc_size = 2 * strlen(var->text) + sizeof(" =  + 1");
+            v->loop_inc[v->nloop] = malloc(inc_size);
+            if (!v->loop_inc[v->nloop]) { fputs("out of memory\n", stderr); exit(1); }
+            snprintf(v->loop_inc[v->nloop], inc_size, "%s = %s + 1",
+                     var->text, var->text);
             v->nloop++;
             open_block(v, &out, line);
             body(v);

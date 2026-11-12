@@ -978,9 +978,19 @@ Classic-оригиналом из `examples/classic/` по stdout и коду в
 ## Самохостинг
 
 ```bash
-./bootstrap.sh
+make -C src bootstrap
 # ✓ BOOTSTRAP VERIFIED — output is identical
 ```
+
+Это проверка фиксированной точки экспериментального компилятора
+`src/lu_compiler.lu`: два поколения выдают одинаковый C для его собственного
+исходника. Лексинг и генерация кода в нём выполняются C-хелперами из
+`src/lu_self_runtime.h`; проверка не означает, что основной компилятор `luc`
+полностью написан на Lu или что самохостящаяся версия поддерживает весь язык.
+
+Регрессии также запускаются в CI с AddressSanitizer и UndefinedBehaviorSanitizer.
+Проверка утечек в этом прогоне отключена; охват паритета бэкендов описан в
+[`docs/meta/parity.md`](docs/meta/parity.md).
 
 ---
 

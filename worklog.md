@@ -280,3 +280,12 @@ Next:
   are candidates, each behind the parity suite.
 - Nothing committed or pushed; the working tree holds the v4.8 wave plus this
   backend work pending Author approval.
+
+## 2026-11-12 — range-loop hardening and CI
+
+- Fixed the allocation for generated range-loop increments, which contain the
+  loop variable name twice. Added a long-identifier regression with `continue`
+  checked on both backends.
+- Added Linux CI for the regression and bootstrap gates, plus a separate
+  ASan/UBSan regression job with leak detection disabled. Documented the
+  tested backend parity and the limited self-hosting bootstrap.
