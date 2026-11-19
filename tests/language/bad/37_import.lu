@@ -1,0 +1,7 @@
+Lu
+
+Import "<stdio.h>"
+
+fn main() -> int {
+    ret 0
+}

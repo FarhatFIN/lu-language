@@ -1,0 +1,6 @@
+Lu
+
+fn main() -> int {
+    asm { nop }
+    ret 0
+}

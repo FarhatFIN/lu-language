@@ -1,0 +1,16 @@
+// Comments may precede the format marker.
+/* Block comment before the header. */
+Lu
+
+fn main() -> int {
+    vid hex: int = 0x2a
+    vid binary: int = 0b101010
+    vid separated: int = 1_000
+    /* A multiline comment must not become source tokens.
+       set hex = 0
+    */
+    Pr(hex, binary, separated) // trailing comment
+    Pr(84 / 2) /* division is not a comment */
+    Pr(«Привет, Lu!»)
+    ret 0
+}

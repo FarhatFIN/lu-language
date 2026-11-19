@@ -1,0 +1,13 @@
+Lu
+
+fn main() -> int {
+    var sum: int = 0
+    for long_loop_variable_name in 0..5 {
+        if long_loop_variable_name == 2 {
+            continue
+        }
+        set sum = sum + long_loop_variable_name
+    }
+    Pr(sum)
+    ret 0
+}

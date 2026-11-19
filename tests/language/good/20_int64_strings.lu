@@ -1,0 +1,14 @@
+Lu
+
+fn main() -> int {
+    vid large: int64 = int64(5000000000)
+    vid step: int64 = int64(7)
+    Pr(large + step, large - step)
+    Pr(large * int64(2), large / int64(2))
+    Pr(large > int64(2147483647))
+    vid message: str = "abc"
+    Pr(int(message[0]), int(message[2]), int(message[3]))
+    var empty: int[3]
+    Pr(empty[0], empty[1], empty[2])
+    ret 0
+}

@@ -2475,6 +2475,15 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         /* If list is a list literal, we need a temporary array */
         bool is_list_literal = (list && list->kind == NODE_EXPR_INDEX &&
                                 list->op && !strcmp(list->op, "list"));
+        /* Register the element before emitting its body. Otherwise a name
+           left by another function can select string operations for a
+           numeric loop variable. Array symbols store their element type. */
+        ASTNode *element = is_list_literal && list->children.count > 0
+                         ? list->children.items[0] : list;
+        bool element_is_ptr = false;
+        const char *element_type = lu_type_of(cg, element, &element_is_ptr);
+        if (item && item->sval)
+            cg_sym_add(cg, item->sval, element_type, element_is_ptr);
         if (is_list_literal) {
             /* Determine element type from first element */
             const char *elem_type = "int";

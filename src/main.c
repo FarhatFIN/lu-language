@@ -1,6 +1,6 @@
 #include "lu.h"
 #include "x86.h"
-#include "v5.h"
+#include "frontend.h"
 #include <getopt.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -9,14 +9,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#define LUC_VERSION "4.8"
-#define LUC_GENERATIONS "Lu v5 canonical; Lu Classic frozen"
-
 typedef enum { BACKEND_AUTO = -1, BACKEND_C = 0, BACKEND_NATIVE = 1 } Backend;
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "Lu Compiler  v" LUC_VERSION " (" LUC_GENERATIONS ")\n"
+        "Lu Compiler\n"
         "Usage: %s [options] <source.lu>\n\n"
         "Options:\n"
         "  -n           Native backend: emit a static x86-64 ELF (default)\n"
@@ -27,11 +24,10 @@ static void usage(const char *prog) {
         "  -t           Dump tokens and exit\n"
         "  -a           Dump AST and exit\n"
         "  -s           Print compilation statistics\n"
-        "  -v           Show version and exit\n"
         "  -h           Show this help\n\n"
         "The native backend writes a freestanding Linux x86-64 executable that\n"
         "talks to the kernel directly — no gcc, no assembler, no linker.\n"
-        "GUI, X11 and tensor builtins need the C backend (-c).\n"
+        "Tensor builtins need the C backend (-c).\n"
         "Passing -o with a .c suffix selects the C backend.\n\n"
         "Run mode:\n"
         "  %s <source.lu> make\n"
@@ -143,7 +139,7 @@ int main(int argc, char **argv) {
     Backend     backend   = BACKEND_AUTO;
 
     int c;
-    while ((c = getopt(argc, argv, "nco:O:dtasvh")) != -1) {
+    while ((c = getopt(argc, argv, "nco:O:dtash")) != -1) {
         switch (c) {
         case 'n': backend  = BACKEND_NATIVE; break;
         case 'c': backend  = BACKEND_C; break;
@@ -159,9 +155,6 @@ int main(int argc, char **argv) {
         case 't': dump_tok = true; break;
         case 'a': dump_ast = true; break;
         case 's': stats    = true; break;
-        case 'v':
-            fprintf(stdout, "luc " LUC_VERSION " (" LUC_GENERATIONS ")\n");
-            return 0;
         case 'h': usage(argv[0]); return 0;
         default:  usage(argv[0]); return 1;
         }
@@ -203,37 +196,20 @@ int main(int argc, char **argv) {
     /* ── Read source ── */
     char *src = read_file(srcpath);
 
-    /* Lu/Strict (v5) sources are lowered to plain Lu text before anything
-       else, so every backend accepts them without special cases. */
-    bool src_is_v5 = v5_is_strict(src);
-    if (src_is_v5) {
-        char  err[512];
-        char *v4 = v5_transpile(srcpath, src, err, sizeof err);
-        if (!v4) {
-            fprintf(stderr, "%s\n", err);
-            free(src);
-            return 1;
-        }
-        free(src);
-        src = v4;
-    } else {
-        /* v4: splice `incl <...>` units before lexing.  v5 does this during
-           its own parse, so it must not run twice. */
-        char  err[1024];
-        char *exp = lu_expand_includes(srcpath, src, err, sizeof err);
-        if (!exp) {
-            fprintf(stderr, "%s\n", err);
-            free(src);
-            return 1;
-        }
-        free(src);
-        src = exp;
+    /* Every input goes through the public Lu front-end. The shared parser
+       consumes only the validated internal representation. */
+    char err[512];
+    char *lowered = lu_lower(srcpath, src, err, sizeof err);
+    free(src);
+    if (!lowered) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
     }
+    src = lowered;
 
     clock_t t0 = clock();
-    fprintf(stderr, "[luc] compiling '%s'  (%s, O%d%s)\n",
-            srcpath, src_is_v5 ? "Lu v5" : "Lu Classic",
-            opt_lvl, debug ? " debug" : "");
+    fprintf(stderr, "[luc] compiling '%s'  (Lu, O%d%s)\n",
+            srcpath, opt_lvl, debug ? " debug" : "");
 
     /* ── Lex ── */
     extern const char *g_lu_src;   /* сырой текст для asm-блоков (parser.c) */

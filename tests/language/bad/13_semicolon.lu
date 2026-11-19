@@ -1,0 +1,6 @@
+Lu
+
+fn main() -> int {
+    Pr("x");
+    ret 0
+}

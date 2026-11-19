@@ -1,6 +1,0 @@
-Lu/Strict
-incl <./d5>
-
-fn from_b() -> int {
-    ret twice(2)
-}

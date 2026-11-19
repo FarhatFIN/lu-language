@@ -1,4 +1,4 @@
-Lu/Strict
+Lu
 
 // Indexed stores and loads where both the pointer and the index live in
 // cached registers. The base ends up in r12 (needs the disp32 SIB form) and

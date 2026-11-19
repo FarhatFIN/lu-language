@@ -12,7 +12,7 @@ jobs:
       - name: Build and run regressions
         run: |
           make -C src -j2
-          make -C src test-all agent-test bootstrap
+          make -C src check
 
   sanitizers:
     runs-on: ubuntu-latest
@@ -26,4 +26,4 @@ jobs:
           make -C src -j2
           CFLAGS='-std=c11 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-pie -no-pie'
       - name: Run regressions under sanitizers
-        run: make -C src test-all agent-test
+        run: make -C src check

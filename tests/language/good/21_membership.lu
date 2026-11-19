@@ -1,0 +1,11 @@
+Lu
+
+fn main() -> int {
+    vid numbers: int[3] = [2, 4, 6]
+    Pr(4 in numbers, 5 in numbers)
+    vid words: str[2] = ["alpha", "beta"]
+    var query: str = "beta"
+    Pr(query in words, "other" in words)
+    Pr(2 in [1, 2, 3], 9 in [1, 2, 3])
+    ret 0
+}

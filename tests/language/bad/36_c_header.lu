@@ -1,0 +1,7 @@
+Lu
+
+incl <X11/Xlib.h>
+
+fn main() -> int {
+    ret 0
+}

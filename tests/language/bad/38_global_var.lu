@@ -1,0 +1,7 @@
+Lu
+
+var count: int = 0
+
+fn main() -> int {
+    ret count
+}

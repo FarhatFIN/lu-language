@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from src via `make native-test`.
+# Run from src via `make test-native`.
 #
 # Every program in tests/native is built twice:
 #
@@ -59,6 +59,15 @@ for src in ../tests/native/*.lu; do
 
     nrc=0
     "$work/$name.elf" > "$work/$name.native.out" 2>&1 || nrc=$?
+
+    # Keep the recorded behavior as well as backend parity: two backends
+    # agreeing on the same regression must still fail the suite.
+    if [ "$nrc" -ne "$(cat "${src%.lu}.rc")" ] ||
+       ! diff -u "${src%.lu}.stdout" "$work/$name.native.out"; then
+        printf '[FAIL] %s: output or exit status differs from fixture\n' "$name" >&2
+        fail=1
+        continue
+    fi
 
     if [ "$have_cc" -eq 0 ]; then
         checked=$((checked + 1))

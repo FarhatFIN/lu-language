@@ -1,0 +1,6 @@
+Lu
+
+fn main() -> int {
+    Pr("%d", 42)
+    ret 0
+}

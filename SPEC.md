@@ -1,26 +1,21 @@
-# Lu v5 — Language Specification
+# Lu — Language Specification
 
-Status: **v0.2 (Phase 1, S3 hardening)** — normative sections are written
-against `luc 4.8`; gaps found while writing are listed in Annex A instead of
-being papered over.
-
-This document defines **Lu v5**, the canonical Lu syntax (file header
-`Lu/Strict`). Lu Classic is the frozen legacy syntax; normative differences
-are in §12. Section numbers are reserved for conformance mapping
-(`tests/conformance/MAP.md`).
+Lu has one public source format. Every source file begins with `Lu` on a
+standalone meaningful line; comments and blank lines may precede it.
+The same front-end validates all input before internal lowering.
 
 ## 1. Scope and conformance language
 
-Lu v5 is a statically typed, explicitly declared language with two backends:
+Lu is a statically typed, explicitly declared language with two backends:
 a native freestanding x86-64 ELF writer and a C11 emitter (§11).
 
 The key words MUST, MUST NOT, MAY are used in the RFC-2119 sense. A MUST
 statement is only used where a test in this repository checks it; the test is
 named in the same paragraph or table. Behaviour described with "does/is" is
-observed on `luc 4.8` but not yet test-linked, and is therefore not a
+observed on the compiler but not yet test-linked, and is therefore not a
 promise — Annex A tracks the difference.
 
-A **conforming program** is UTF-8 source whose first token is `Lu/Strict` and
+A **conforming program** is UTF-8 source whose first token is `Lu` and
 which is accepted by the grammar (§3), the static rules (§4–§7) and the
 program-structure rules (§8). A **conforming implementation** accepts every
 conforming program with the semantics in §5–§9, rejects every program that
@@ -65,11 +60,12 @@ NUL-terminated. There is **no floating-point literal** and **no `null`
 literal**; both are rejected (`unknown type 'float'`, `undeclared name
 'null'`).
 
-Evidence: `tests/v5/good/01_arith.lu`; session-1 probes (see Annex A).
+Evidence: `tests/language/good/01_arith.lu`, `19_literals.lu`;
+`tests/language/bad/34_non_ascii_identifier.lu` pins the identifier restriction.
 
 ### 2.4 String interpolation
 
-**Not part of Lu v5 4.8.** `f"n={n}"` is parsed as identifier `f` followed by
+**Not part of Lu.** `f"n={n}"` is parsed as identifier `f` followed by
 a string and rejected with `undeclared name 'f'`. This section is reserved;
 if interpolation is added it will specify exactly what is interpolable,
 how braces are escaped, and the formatting of numbers and booleans. Tracked
@@ -82,16 +78,15 @@ statement. Newlines inside `(`, `[`, `{` are insignificant. Indentation is
 not significant; blocks are delimited only by braces.
 
 A semicolon is not a statement terminator and is rejected ("unexpected
-character ';'"). Evidence: `tests/v5/bad/13_semicolon.lu`.
+character ';'"). Evidence: `tests/language/bad/13_semicolon.lu`, `tests/language/good/19_literals.lu`.
 
 ## 3. Grammar (EBNF)
 
-This is the accepted surface as of `luc 4.8`, mirroring `SYNTAX.md` §12.
-A differential check (parser ↔ grammar) is scheduled in S3.5; divergence is
-tracked as U-10.
+This grammar describes the public surface. A full differential check against
+the parser remains open (U-10).
 
 ```ebnf
-program   = "Lu/Strict" { item } ;
+program   = "Lu" { item } ;
 item      = incl | global | struct | pack | fn ;
 incl      = "incl" ( "<" path ">" | STR ) ;
 path      = IDENT { "/" IDENT } ;
@@ -146,7 +141,7 @@ primary   = INT | STR | "true" | "false" | IDENT | "(" expr ")"
 LITERAL   = INT | STR | "true" | "false" ;
 ```
 
-`PrBits(x)` is accepted in statement position. `return` is **not** a v5
+`PrBits(x)` is accepted in statement position. `return` is **not** a Lu
 keyword (`unexpected token 'return'`); use `ret`.
 
 ## 4. Types
@@ -164,7 +159,7 @@ keyword (`unexpected token 'return'`); use `ret`.
 | `T[N]` | N × sizeof(T) | fixed-size array |
 | `void` | — | function result type only |
 
-There is no `float` type in v5 (`unknown type 'float'`), no `Vector` type,
+There is no `float` type in Lu (`unknown type 'float'`), no `Vector` type,
 and no `auto` annotation (U-03/U-04). Primitive sizes are the native ABI
 sizes on x86-64 Linux and are what `syscall` sees.
 
@@ -172,7 +167,7 @@ sizes on x86-64 Linux and are what `syscall` sees.
 
 `T[N]` is a value type; assigning it copies. Elements are zero-initialised.
 Indexing is 0-based; a `str` index yields a `byte` (`s[1]` of `"abc"` is
-`98`). Evidence: `tests/v5/good/04_memory.lu`.
+`98`). Evidence: `tests/language/good/04_memory.lu`, `20_int64_strings.lu`.
 
 ### 4.3 Structs and methods
 
@@ -185,8 +180,8 @@ struct, including through `self`. Methods are always visible. Methods take an
 explicit `self` parameter; there is no implicit `this` and no inheritance.
 Struct assignment copies the value.
 
-Evidence: `tests/v5/good/07_struct.lu`, `08_methods.lu`, `17_flow.lu`;
-`tests/v5/bad/29_private_field.lu`.
+Evidence: `tests/language/good/07_struct.lu`, `08_methods.lu`, `17_flow.lu`;
+`tests/language/bad/29_private_field.lu`.
 
 ### 4.4 Pointers and memory
 
@@ -197,18 +192,17 @@ auto-dereferenced for field access and method calls: `p.field` and
 `Memset(p, value, n)` and `Memcpy(dst, src, n)` operate on bytes. `Del p`
 frees `p` and makes further use of `p` a compile-time error in the same scope
 ("use of 'p' after Del"). Double `Del` is an error. Evidence:
-`tests/v5/good/04_memory.lu`; `examples/v5/test_core_plus.lu`; session-1
-probe.
+`tests/language/good/04_memory.lu`; `examples/test_core_plus.lu`.
 
 ### 4.5 Conversions and `auto`
 
 Conversions are written as calls named by the target type: `int(b)`,
 `byte(i)`, `int64(i)`. There are **no implicit numeric conversions**;
 `int i = b` where `b: byte` is rejected ("implicit conversion byte -> int").
-Evidence: session-1 probe, `tests/v5/bad/03_implicit_byte.lu`.
+Evidence: `tests/language/bad/03_implicit_byte.lu`.
 
-`auto` is not implemented in 4.8 (U-03); the type annotation is always
-required ("missing type for 'x'", `tests/v5/bad/19_missing_type.lu`).
+`auto` is not implemented (U-03); the type annotation is always
+required ("missing type for 'x'", `tests/language/bad/19_missing_type.lu`).
 
 ## 5. Expressions and evaluation order
 
@@ -216,6 +210,10 @@ Operator precedence follows §3 from lowest to highest: `||`, `&&`, comparison
 (`== != < <= > >= in`), additive, multiplicative, unary, postfix. `&&` and
 `||` short-circuit; the native and C backends agree on this
 (`tests/native/logic.lu`). `&&`/`||` operands MUST be `bool`.
+
+`in` tests membership in an array or array literal, comparing string contents.
+It does not accept a range; `a..b` is the range form of a `for` loop.
+Evidence: `tests/language/good/21_membership.lu`.
 
 `Pr(a, b, …)` prints each argument separated by one space and terminates the
 line. There are no format strings: `Pr("%d", x)` is rejected ("format
@@ -233,7 +231,7 @@ sides is **unspecified** (U-09): programs MUST NOT depend on it.
 - One declaration per statement; shadowing is rejected ("redeclaration of
   'x' (shadowing is forbidden)").
 - `if`/`while` conditions MUST be `bool` ("condition must be bool, found
-  int"). Blocks are mandatory (`tests/v5/bad/16_missing_brace.lu`).
+  int"). Blocks are mandatory (`tests/language/bad/16_missing_brace.lu`).
 - `while c { … }` tests before each iteration. `loop N { … }` runs exactly
   `N` times. `for i in a..b { … }` iterates the half-open range; `for x in
   arr { … }` iterates array elements. `break`/`continue` apply to all three.
@@ -255,8 +253,8 @@ sides is **unspecified** (U-09): programs MUST NOT depend on it.
   non-void method 'S.m'").
 - `Del p` is a statement, not an expression.
 
-Evidence: `tests/v5/good/02_bindings.lu`, `05_pack.lu`, `06_pack_small.lu`,
-`09_fn.lu`, `17_flow.lu`; `tests/v5/bad/14_bare_assign.lu`,
+Evidence: `tests/language/good/02_bindings.lu`, `05_pack.lu`, `06_pack_small.lu`,
+`09_fn.lu`, `17_flow.lu`; `tests/language/bad/14_bare_assign.lu`,
 `17_vid_immutable.lu`, `18_shadowing.lu`, `30_missing_return.lu`,
 `31_missing_return_method.lu`, `32_ret_without_value.lu`,
 `33_ret_value_void.lu`.
@@ -273,42 +271,35 @@ varargs except built-in `Pr`. `self` is an ordinary first parameter.
 level is declarations only (a global mutable `var` is rejected: "global
 state must be declared immutable with 'vid'").
 
-Evidence: `tests/v5/good/09_fn.lu`, `10_main.lu`; session-1 probes.
+Evidence: `tests/language/good/09_fn.lu`, `10_main.lu`.
 
 ## 8. Program structure and `incl`
 
-A v5 file MUST begin with the token `Lu/Strict` (comments and blank lines may
-precede it). Without it the file is Lu Classic, or is rejected when included
-from v5 ("first line must be 'Lu/Strict'").
+Every file MUST begin with `Lu` on a standalone meaningful line. Comments,
+blank lines and a UTF-8 BOM may precede it. Missing or other markers are
+rejected with `first line must be 'Lu'`; there is no alternate dialect.
+Evidence: `tests/cli_test.sh`, `tests/include_test.sh`.
 
-`incl <name>` (also `incl "name"`) splices another v5 file at the point of
-the directive, before type checking. Normative rules, each proven by
-`tests/probes/incl/run.sh` (9/9):
+`incl <name>` or `incl "name"` inserts another Lu source before type checking.
 
-1. **Resolution order.** The directory of the including file, then the
-   process CWD, `./include`, `../include`, `<dir of luc>/include`,
-   `<dir of luc>/../include`, then each `$LU_INCLUDE` entry (colon-separated).
-2. **Extension.** `.lu` is appended unless the name already ends in `.lu`.
-3. **Include-once.** A file is spliced at most once per translation unit,
-   keyed by canonical path (`realpath`). Diamonds and cycles terminate.
-   `<d>` and `<./d>` are the same file.
-4. **Dialect boundary.** A v5 file cannot include a Classic file, and a
-   Classic unit cannot include a v5 file. Both are compile-time errors.
-5. **Missing file.** A missing include is a compile-time error and the
-   compiler writes no output.
-6. **C headers.** In v5 the only supported C header is `tensor.h`
-   (`incl <tensor.h>`), which selects the C backend for tensor programs. Any
-   other C header, including `stdlib.h`, is rejected ("include file
-   'stdlib.h' not found"). There is no general FFI in v5 (U-04/Q-02).
-7. `incl <std/io>` (the whole `std/` namespace) is a built-in no-op: `Pr`,
-   `PrBits` and `dv` exist without it.
+1. Resolution order: the including file's directory, process CWD,
+   `./include`, `../include`, `<dir of luc>/include`,
+   `<dir of luc>/../include`, then colon-separated `$LU_INCLUDE` entries.
+2. `.lu` is appended unless already present; an exact-name fallback also exists.
+3. Include-once uses canonical paths (`realpath`); diamonds and cycles terminate.
+4. Included files use the same `Lu` marker as the main source.
+5. A missing or invalid include is an error and creates no output file.
+6. `tensor.h` is the only supported C header and requires the C backend.
+7. The `std/` namespace is a built-in no-op; `Pr`, `PrBits` and `dv` are
+   already available without it.
 
-Evidence: `tests/v5/good/12_incl.lu`, `14_include_diamond.lu`;
-`tests/v5/bad/20_missing_incl.lu`, `21_included_file_error.lu`.
+Evidence: `tests/include_test.sh`, `tests/language/good/12_incl.lu`,
+`14_include_diamond.lu`, `tests/language/bad/20_missing_incl.lu`,
+`21_included_file_error.lu`, and the Tensor checks in `tests/cli_test.sh`.
 
 ## 9. Standard library binding
 
-Names below are available to v5 programs without a declaration.
+Names below are available to Lu programs without a declaration.
 
 | Name | Signature / form | Semantics | Backends |
 |---|---|---|---|
@@ -323,26 +314,23 @@ Names below are available to v5 programs without a declaration.
 | `Uios` | via `incl <Uios>` | `Uout`, `Uerr`, `Uin`, `<<`, `>>`, `get_line` | both |
 | tensor functions | via `incl <tensor.h>` | `tensor_*`, `Tensor` | C only |
 
-`str` has no concatenation operator in v5: `a + b` on `str` is a type error.
+`str` has no concatenation operator in Lu: `a + b` on `str` is a type error.
 Build text with `Uios` or byte buffers (`str[0]` is a NUL byte).
 
-Evidence: `tests/v5/good/11_input.lu`, `13_uios.lu`,
-`tests/probes/luget/file_io.lu`, `dirwalk.lu`.
+Evidence: `tests/language/good/11_input.lu`, `13_uios.lu`,
+`tests/native/syscalls.lu`.
 
 ## 10. Diagnostics
 
-Current format for v5 errors:
+Current format for Lu errors:
 
 ```
 <file>:<line>: error: <message>
 ```
 
-Warnings from the Classic semantic pass use `[LU WARN] line N: …`. The target
-format is the charter Appendix F form with column, `rule:`, `note:` and
-`hint:` lines; today only file/line/message exist (U-07). The catalog of
-stable messages is `docs/meta/errors.md`. Diagnostic wording is a
-compatibility surface: changing a listed message requires updating the
-catalogue and its test in the same commit.
+The internal semantic pass can also report `[LU WARN] line N: …`.
+Columns and structured `rule:`, `note:` and `hint:` lines are not yet
+implemented (U-07). Stable messages are catalogued in `docs/meta/errors.md`.
 
 ## 11. Backend gating
 
@@ -353,70 +341,42 @@ catalogue and its test in the same commit.
 | raw `syscall` | yes | yes (through libc) | core |
 | `Uios` | yes | yes | core |
 | `tensor.h`, `Tensor` | **no** — `luc` refuses with the C-backend recipe | yes | tensor |
-| `float` | not a v5 type | not a v5 type | — |
-| `Vector` | not in v5 | not in v5 | — |
-| inline `asm` | not in v5 (`unexpected token 'asm'`) | — | asm |
-| X11 / C-header FFI | Classic only (`Import "<…>"`) | Classic only | x11/ffi |
+| `float` | not a Lu type | not a Lu type | — |
+| `Vector` | not in Lu | not in Lu | — |
+| inline `asm` | not in Lu (`unexpected token 'asm'`) | — | asm |
+| X11 / general C-header FFI | unsupported | unsupported | — |
 
 `luc` chooses the native backend unless `-c` or a `.c` output name is given.
 A program that needs a C-only class MUST be built with `-c`; selecting the
 native backend for `tensor.h` produces a diagnostic naming the exact command.
 
-Evidence: `tests/probes/luget/` (Q-02), `tests/v5/good/13_uios.lu`.
+Evidence: `tests/cli_test.sh`, `tests/language/good/13_uios.lu`,
+`tests/language/bad/35_asm.lu`, `36_c_header.lu`, `37_import.lu`.
 
-## 12. Deltas from Lu Classic (normative)
+## 12. Compiler boundary
 
-These statements are normative for porting; each is observable on `luc 4.8`.
+`src/main.c` always calls `lu_lower` in `src/frontend.c`. The shared lexer,
+parser and AST are internal implementation details and cannot be selected
+as another input dialect. Both output backends consume the validated result.
+The CLI banner is `Lu Compiler`; no product release number is exposed.
 
-| Area | Lu Classic | Lu v5 |
-|---|---|---|
-| Header | `Lu/Language` (or none) | `Lu/Strict` MUST be first token |
-| Metadata | `M/ us *user*`, `Import Russian` | not accepted |
-| Program structure | `#qN` … `#qN:end` blocks execute in source order | code executes only inside `fn main`; top level declares |
-| Statement forms | `Fn/`, `If/`+`To/`+`Else/`, `Loop/N`, `Loop/While`, `Set/`, `Ret/`, `Pr/`, `Call/` | `fn`, `if`/`else` with braces, `loop N`, `while`, `set`, `ret`, `Pr(…)`, call expression |
-| Declarations | `int x = 0` / `def …` | `vid`/`var` + mandatory `: T` |
-| Mutation | bare `x = e` | `set x = e`; `vid` is immutable |
-| Compound assignment | `x += e` | `set x = x + e` |
-| Return | `return e` | `ret e` only |
-| Globals | mutable globals possible; `Def:config`/`Def:const` | only top-level `vid` globals |
-| Block reuse | `Def:anw(expr)/Lin` re-runs a matching `#q` block | no equivalent; call a function |
-| Aggregates | `class`, `enum`, inheritance | `struct` only; no `enum`, no inheritance |
-| Methods | implicit `this` | explicit `self` parameter |
-| Heap objects | `new` / `Free` | `Alloc` / `Del` |
-| Types | `float`, `Vector` available | not available (U-03/U-04) |
-| Strings | `str` with library helpers; interpolation absent | `str`, indexing yields `byte`, no concatenation |
-| `match` on `str` | compares addresses | compares content |
-| C headers | `Import "<…>"` / `incl <…>` → FFI | only `tensor.h`; no FFI |
-| `incl` mechanism | text splicing before lexing | token splicing during v5 parse (same search order and include-once) |
-| Inline `asm` | supported (C backend) | rejected |
-| Shadowing | allowed | rejected |
-| Implicit conversions | allowed | rejected |
+## Annex A — Known gaps
 
-The statement-form and program-structure rows are exercised by the first S4
-port: `examples/classic/example.lu` → `examples/v5/example.lu`
-(`make test-ports`).
+| ID | Gap |
+|---|---|
+| U-02 | String interpolation is absent. |
+| U-03 | `auto` type inference is absent. |
+| U-04 | `Vector` and general C FFI are absent. |
+| U-06 | `dv` reads raw bytes, not text numbers; use Uios for text input. |
+| U-07 | Diagnostics have file/line/message, without column or structured hints. |
+| U-08 | Deep native recursion can exhaust the stack without a diagnostic. |
+| U-09 | Overflow, division by zero and expression evaluation order remain unspecified. |
+| U-10 | The grammar has not been exhaustively checked against the parser. |
+| U-11 | `str` concatenation is absent. |
 
-Classic is frozen: new features land in v5 only (`docs/meta/classic-freeze.md`).
-
-## Annex A — Unspecified or unimplemented inventory
-
-An item here is a known gap, not a rule. Each MUST be closed by a spec
-change plus a test before v1.0.
-
-| ID | Gap | Evidence |
-|---|---|---|
-| U-02 | String interpolation `f"…"` is absent; section 2.4 is reserved | probe: `undeclared name 'f'` |
-| U-03 | `auto` type inference is absent; `SYNTAX.md` mentions it only as an idea | probe: `unknown type 'auto'` |
-| U-04 | `Vector` is not a v5 type; the charter's S3 text asks for its rules | probe: `unknown type 'Vector'` |
-| U-06 | `dv(&x)` performs a raw binary `read`, not value parsing; `SYNTAX.md` §9 example implies text input | probe: `"42\n"` → `668212` |
-| U-07 | Diagnostics lack column, `rule:`, `note:`, `hint:` lines (chart. App. F) | `src/v5.c` `verr` |
-| U-08 | Native recursion exhausts the stack between 25k and 30k frames with SIGSEGV and no diagnostic | `tests/probes/luget/recursion.lu` |
-| U-09 | Integer overflow, division by zero and expression evaluation order are unspecified | no test |
-| U-10 | The EBNF in §3 has not been differentially checked against the parser | S3.5 pending |
-| U-11 | `str` concatenation is not expressible (`+` is a type error) | probe |
-| U-12 | Missing-include diagnostics differ between front-ends; v5 omits the search order tried | `tests/probes/incl`; T-03 |
+These are limitations of the current language, not implemented promises.
 
 ## Annex B — Conformance map
 
-`tests/conformance/MAP.md` maps every section of this document to the tests
-that prove it and lists the sections that still have no test.
+`tests/conformance/MAP.md` links specification areas to their executable
+fixtures and records remaining coverage gaps.

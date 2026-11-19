@@ -1,0 +1,2 @@
+# Golden output keeps exact bytes, including meaningful trailing spaces.
+*.stdout whitespace=-blank-at-eol

@@ -1,6 +1,5 @@
 # Build artifacts
 src/luc
-src/lu_doctor
 *.o
 *.obj
 *.out
@@ -13,8 +12,3 @@ src/lu_doctor
 *.tmp
 *.swp
 .DS_Store
-src/example_out
-src/luc_self
-src/luc_self2
-src/.lu_doctor/
-src/.lu_test_build/

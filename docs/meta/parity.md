@@ -1,18 +1,17 @@
 # Backend parity
 
-Lu v5 is lowered to the shared compiler core and can use either the native
-Linux x86-64 ELF backend or the C11 backend. The native backend is the primary
-execution path. Passing the tests below establishes parity only for the cases
-they exercise; it is not a claim that every language feature or platform is
-equivalent.
+Lu uses a single public front-end and a shared internal AST pipeline. The
+native backend writes static Linux x86-64 ELF; the C backend emits C11.
 
-| Check | What is compared |
+| Check | Evidence |
 |---|---|
-| `make -C src test-native` | stdout and exit status of `tests/native/*.lu` between the native and C backends; when `readelf` is available, native binaries are also checked for dynamic dependencies. |
-| `make -C src test-v5` | Each `tests/v5/good/*.lu` fixture is run on both backends and checked against the same expected stdout and exit status when `cc` is available. Negative fixtures check diagnostics. |
-| `make -C src test-ports` | Listed v5 ports and Classic originals are compared by stdout and exit status on the backends in `tests/ports/backends.txt`. |
+| `test-native` | Both outputs match recorded stdout and exit status; readelf checks native files for dynamic dependencies when available. |
+| `test-language` | Good fixtures match expected stdout/status on both backends when cc is available. Bad fixtures require exit 1, expected diagnostics and no output on both backends. |
+| `test-examples` | Shipped examples match their recorded stdout and exit status on both backends. |
+| `test-includes` | Source/CWD resolution, cycles and alias include-once on both backends; environment lookup and invalid library marker rejection. |
+| `test-cli` | Source format, options, output paths, run mode and C-only Tensor gating. |
 
-These checks run in `test-all` and in CI. Add a fixture when changing backend
-behavior, including both output and exit status where relevant. Features that
-cannot be exercised on both backends should be recorded with their limitations
-in their documentation or port report.
+Run all checks with `make check` from the repository root. Parity is evidence
+for the exercised cases, not a proof of equivalence for all programs.
+The compiler still contains internal lowering and runtime machinery; those
+implementation details do not create another publicly accepted syntax.

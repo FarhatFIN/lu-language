@@ -1,0 +1,11 @@
+Lu
+// Diamond include reached through two spellings of the same file:
+// `<fixtures/diamond/d>` and `<fixtures/diamond/./d>`. Include-once is
+// canonicalised, so the function is defined exactly once.
+incl <fixtures/diamond/a>
+incl <fixtures/diamond/b>
+
+fn main() -> int {
+    Pr(twice(21))
+    ret 0
+}

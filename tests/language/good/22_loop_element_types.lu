@@ -1,0 +1,20 @@
+Lu
+
+fn main() -> int {
+    vid words: str[2] = ["alpha", "beta"]
+    for a in words {
+        Pr(a)
+    }
+    vid numbers: int[2] = [2, 4]
+    var total: int = 0
+    for a in numbers {
+        set total = total + a
+        Pr(a + 1)
+    }
+    Pr(total)
+    vid wide: int64[2] = [int64(5000000000), int64(7)]
+    for a in wide {
+        Pr(a + int64(1))
+    }
+    ret 0
+}

@@ -1,62 +1,53 @@
-Lu/Language
-
-// Structs, arrays, pointers and the memory intrinsics.
+Lu
 
 struct Point {
-    x: int
-    y: int
+    pub x: int
+    pub y: int
 }
 
-struct Buf {
-    byte data[8]
-    int n
+struct Buffer {
+    pub data: byte[8]
+    pub n: int
 }
 
 fn main() -> int {
     var pts: Point[3]
-    pts[0].x = 1
-    pts[0].y = 2
-    pts[1].x = 3
-    pts[1].y = 4
-    pts[2].x = 5
-    pts[2].y = 6
-
+    set pts[0].x = 1
+    set pts[0].y = 2
+    set pts[1].x = 3
+    set pts[1].y = 4
+    set pts[2].x = 5
+    set pts[2].y = 6
     var sum: int = 0
     var i: int = 0
     while i < 3 {
-        sum = sum + pts[i].x + pts[i].y
-        i = i + 1
+        set sum = sum + pts[i].x + pts[i].y
+        set i = i + 1
     }
-    print(sum)
-
-    ptr/int p = &pts[1].x
-    print(p[0])
-    print(p[1])
-
-    var heap: ptr/int = Alloc/int:4
-    heap[0] = 11
-    heap[1] = 22
-    heap[2] = 33
-    heap[3] = 44
-    print(heap[0] + heap[3])
-    Free/heap
-
+    Pr(sum)
+    var p: ptr/int = &pts[1].x
+    Pr(p[0])
+    Pr(p[1])
+    var heap: ptr/int = Alloc(4)
+    set heap[0] = 11
+    set heap[1] = 22
+    set heap[2] = 33
+    set heap[3] = 44
+    Pr(heap[0] + heap[3])
+    Del heap
     var text: byte[6]
-    Memset/text 65 5
-    text[5] = 0
-    print(text)
-
+    Memset(&text[0], 65, 5)
+    set text[5] = byte(0)
+    Pr(&text[0])
     var copy: byte[6]
-    Memcpy/copy text 6
-    print(copy)
-
-    var b: Buf
-    b.n = 3
-    b.data[0] = 104
-    b.data[1] = 105
-    b.data[2] = 0
-    print(b.data)
-    print(b.n)
-
-    return 0
+    Memcpy(&copy[0], &text[0], 6)
+    Pr(&copy[0])
+    var b: Buffer
+    set b.n = 3
+    set b.data[0] = byte(104)
+    set b.data[1] = byte(105)
+    set b.data[2] = byte(0)
+    Pr(&b.data[0])
+    Pr(b.n)
+    ret 0
 }
