@@ -1,0 +1,9 @@
+Lu/Strict
+fn main () {
+vid Day: int = 0
+Pr("Hi 1. 2.:  ")
+dv(&Day)
+if(Day > 10)
+Pr("Ok")
+
+}

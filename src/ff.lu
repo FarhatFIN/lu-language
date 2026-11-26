@@ -1,0 +1,18 @@
+Lu/Strict
+
+incl <Uios>
+
+fn main() -> int {
+    Uout << "Как тебя зовут? " << Uendl
+
+    var name: byte[64]
+    var n: int = Uin.get_line(&name[0], 64)
+
+    var age: int = 0
+    Uin >> age
+
+    Uout << "Привет, " << n << " байт по имени "
+    Uout.put_chars(&name[0])
+    Uout << ", " << age << " лет" << Uendl
+    ret 0
+}

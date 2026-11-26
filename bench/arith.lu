@@ -1,0 +1,12 @@
+Lu/Strict
+
+fn main() -> int {
+    var acc: int64 = 0
+    var i: int64 = 0
+    while i < 20000000 {
+        set acc = (acc + i) % 1000003
+        set i = i + 1
+    }
+    Pr(acc)
+    ret 0
+}

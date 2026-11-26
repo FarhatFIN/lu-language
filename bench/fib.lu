@@ -1,0 +1,17 @@
+Lu/Strict
+
+incl <Uios>
+
+fn fib(n: int64) -> int64 {
+    if n <= 1 {
+        ret n
+    }
+    ret fib(n - 2) + fib(n - 1)
+}
+
+fn main() -> int {
+    var n: int64 = 0
+    Uin >> n
+    Pr(fib(n))
+    ret 0
+}
