@@ -15,3 +15,8 @@ Run all checks with `make check` from the repository root. Parity is evidence
 for the exercised cases, not a proof of equivalence for all programs.
 The compiler still contains internal lowering and runtime machinery; those
 implementation details do not create another publicly accepted syntax.
+
+The system profile is covered by `examples/system.lu` and
+`tests/native/syscalls.lu`. Native `syscall` returns the raw kernel result;
+the C backend uses libc and therefore normalises failures to `-1` plus
+`errno`. Exact failing-syscall results are intentionally outside parity.

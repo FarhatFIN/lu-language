@@ -1,0 +1,36 @@
+fn write_stdout(data: ptr/byte, count: int) bool {
+    var written: int64 = syscall(1, 1, data, count)
+    ret written == int64(count)
+}
+
+fn main() int {
+    var message: byte[10]
+    set message[0] = byte(76)
+    set message[1] = byte(117)
+    set message[2] = byte(32)
+    set message[3] = byte(115)
+    set message[4] = byte(121)
+    set message[5] = byte(115)
+    set message[6] = byte(116)
+    set message[7] = byte(101)
+    set message[8] = byte(109)
+    set message[9] = byte(10)
+
+    if !write_stdout(&message[0], 10) {
+        ret 1
+    }
+
+    var scratch: ptr/byte = Alloc(3)
+    Memset(scratch, 0, 3)
+    set scratch[0] = byte(79)
+    set scratch[1] = byte(75)
+    set scratch[2] = byte(10)
+
+    if !write_stdout(scratch, 3) {
+        Del scratch
+        ret 1
+    }
+
+    Del scratch
+    ret 0
+}

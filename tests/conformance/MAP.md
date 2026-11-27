@@ -18,6 +18,7 @@ all edge cases or all possible programs in that area.
 | Pack | `05_pack`, `06_pack_small`, `bad/15_pack_field` |
 | Backend gating and sole public syntax | `tests/cli_test.sh`, `bad/35_asm`, `36_c_header`, `37_import` |
 | Native arithmetic boundary cases | `tests/native/divmod.lu` and recorded stdout, independently calculated with truncating integer division |
+| System programming profile | `examples/system.lu`, `tests/native/syscalls.lu`, static ELF checks in `tests/native_test.sh` |
 | Shipped programs | `tests/examples_test.sh`, both backends against recorded stdout/status |
 
 Language fixtures live in `tests/language/good/` and `tests/language/bad/`.

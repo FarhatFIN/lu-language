@@ -317,7 +317,7 @@ Names below are available to Lu programs without a declaration.
 | `Memset` | `Memset(p, byte, n)` | fill `n` bytes | both |
 | `Memcpy` | `Memcpy(dst, src, n)` | copy `n` bytes | both |
 | `Del` | `Del p` | free | both |
-| `syscall` | `syscall(nr, …)` | Linux syscall | native; C backend through libc |
+| `syscall` | `syscall(nr, …)`, result `int64` | Linux syscall with at most 6 arguments | native; C backend through libc |
 | `Uios` | via `incl <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line` | both |
 | tensor functions | via `incl <tensor.h>` | `tensor_*`, `Tensor` | C only |
 
@@ -365,6 +365,27 @@ language rule in §6 rather than relying on indeterminate C automatic storage.
 
 Evidence: `tests/cli_test.sh`, `tests/language/good/13_uios.lu`,
 `tests/language/bad/35_asm.lu`, `36_c_header.lu`, `37_import.lu`.
+
+### 11.1 System programming profile
+
+The system programming profile is the core language compiled by the native
+backend for Linux x86-64. It is not a separate dialect. A conforming profile
+build MUST be a static ELF without an interpreter or shared-library
+dependencies. It uses the primitive sizes in §4.1, explicit pointers and
+memory operations from §4.4, and raw Linux system calls from §9.
+
+The native backend issues `syscall` directly and returns the kernel result.
+The C backend calls libc `syscall`: successful results have the same value,
+but an error is returned as `-1` with `errno` set instead of the native
+backend's negative kernel error number. Portable Lu programs may test for a
+negative result but MUST NOT expect an identical error number from both
+backends.
+
+The profile does not provide bounds checking, a general alias/lifetime proof,
+atomics, volatile access, inline assembly, a general C FFI or a threading
+memory model. It targets user-space utilities, not kernels, drivers or
+firmware. Evidence: `examples/system.lu`, `tests/native/syscalls.lu`, and the
+ELF dependency checks in `tests/native_test.sh`.
 
 ## 12. Compiler boundary
 
