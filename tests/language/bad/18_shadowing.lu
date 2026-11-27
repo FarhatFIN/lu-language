@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     vid x: int = 1
     if x == 1 {
         vid x: int = 2

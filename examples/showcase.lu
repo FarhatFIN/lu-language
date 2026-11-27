@@ -1,6 +1,5 @@
-Lu
 
-fn fib(n: int) -> int {
+fn fib(n: int) int {
     if n <= 1 {
         ret n
     }
@@ -19,7 +18,7 @@ fn fib(n: int) -> int {
     ret b
 }
 
-fn main() -> int {
+fn main() int {
     Pr("=== Lu demo: Fibonacci ===")
     var target: int = 8
     var value: int = fib(target)

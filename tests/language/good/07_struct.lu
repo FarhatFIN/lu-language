@@ -1,4 +1,3 @@
-Lu
 
 incl <std/io>
 
@@ -8,7 +7,7 @@ struct Hero {
     secret: int
 }
 
-fn main() -> int {
+fn main() int {
     var h: Hero
     set h.name = "Lu"
     set h.hp = 7

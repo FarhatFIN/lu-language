@@ -1,6 +1,5 @@
-Lu
 
-fn label(n: int) -> str {
+fn label(n: int) str {
     match n {
         case 1 {
             ret "one"
@@ -11,7 +10,7 @@ fn label(n: int) -> str {
     }
 }
 
-fn same(a: str, b: str) -> bool {
+fn same(a: str, b: str) bool {
     match a {
         case b {
             ret true
@@ -22,7 +21,7 @@ fn same(a: str, b: str) -> bool {
     }
 }
 
-fn main() -> int {
+fn main() int {
     Pr(label(1))
     Pr(label(7))
 

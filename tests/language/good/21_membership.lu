@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     vid numbers: int[3] = [2, 4, 6]
     Pr(4 in numbers, 5 in numbers)
     vid words: str[2] = ["alpha", "beta"]

@@ -172,7 +172,7 @@ typedef enum {
     TOK_LSHIFT_EQ,  /* <<= */
     TOK_RSHIFT_EQ,  /* >>= */
     TOK_DOT,        /* .  */
-    TOK_PTR_ACCESS, /* -> */
+    TOK_PTR_ACCESS, /* -> (pointer member access; not a return-type marker) */
     TOK_COMMA,
     TOK_SEMICOLON,
     TOK_LPAREN, TOK_RPAREN,

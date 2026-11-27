@@ -1,5 +1,4 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     ret 0
 }

@@ -6,9 +6,9 @@ native backend writes static Linux x86-64 ELF; the C backend emits C11.
 | Check | Evidence |
 |---|---|
 | `test-native` | Both outputs match recorded stdout and exit status; readelf checks native files for dynamic dependencies when available. |
-| `test-language` | Good fixtures match expected stdout/status on both backends when cc is available. Bad fixtures require exit 1, expected diagnostics and no output on both backends. |
-| `test-examples` | Shipped examples match their recorded stdout and exit status on both backends. |
-| `test-includes` | Source/CWD resolution, cycles and alias include-once on both backends; environment lookup and invalid library marker rejection. |
+| `test-language` | Good fixtures match expected stdout/status on both backends when cc is available; emitted C builds with strict warnings as errors. Bad fixtures require exit 1, expected diagnostics and no output on both backends. |
+| `test-examples` | Shipped examples match their recorded stdout and exit status on both backends; emitted C builds with strict warnings as errors. |
+| `test-includes` | Source/CWD resolution, cycles and alias include-once on both backends; environment lookup and retired marker rejection. |
 | `test-cli` | Source format, options, output paths, run mode and C-only Tensor gating. |
 
 Run all checks with `make check` from the repository root. Parity is evidence

@@ -15,7 +15,7 @@ must update the fixture and this catalogue together.
 | `18_shadowing.lu` | `redeclaration of 'x' (shadowing is forbidden)` |
 | `19_missing_type.lu` | `missing type for 'x'` |
 | `20_missing_incl.lu` | `include file 'no/such/library' not found` |
-| `21_included_file_error.lu` | `broken_include.lu:7: error: redeclaration` |
+| `21_included_file_error.lu` | `broken_include.lu:6: error: redeclaration` |
 | `22_match_needs_else.lu` | `match on str needs an else branch` |
 | `23_too_many_params.lu` | `too many parameters (max 6)` |
 | `24_return_keyword.lu` | `unexpected token 'return'` |
@@ -33,7 +33,13 @@ must update the fixture and this catalogue together.
 | `36_c_header.lu` | `include file 'X11/Xlib.h' not found` |
 | `37_import.lu` | `unexpected token 'Import' at top level` |
 | `38_global_var.lu` | `global state must be declared immutable with 'vid'` |
+| `39_legacy_header.lu` | `source header 'Lu' was removed` |
+| `40_legacy_return_arrow.lu` | `return type syntax '->' was removed` |
+| `41_legacy_uout.lu` | `undeclared name 'Uout'` |
+| `42_legacy_uin.lu` | `undeclared name 'Uin'` |
+| `43_legacy_uendl.lu` | `undeclared name 'Uendl'` |
+| `44_legacy_uerr.lu` | `undeclared name 'Uerr'` |
 
 CLI and Tensor diagnostics are additionally tested in `tests/cli_test.sh`.
-Missing and invalid library markers are tested in `tests/include_test.sh`.
+Headerless includes and retired library markers are tested in `tests/include_test.sh`.
 Columns and structured hints remain unimplemented.

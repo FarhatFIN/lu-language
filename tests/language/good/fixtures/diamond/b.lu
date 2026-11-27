@@ -1,6 +1,5 @@
-Lu
 incl <./d>
 
-fn from_b() -> int {
+fn from_b() int {
     ret twice(2)
 }

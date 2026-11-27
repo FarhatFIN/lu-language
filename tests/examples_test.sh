@@ -11,7 +11,8 @@ for source in ../examples/*.lu; do
         output="$work/$name.$backend"
         ./luc "-$backend" "$source" -o "$output" > "$work/build.log" 2>&1
         if test "$backend" = c; then
-            cc -x c -O2 -std=c11 "$output" -lm -o "$output.exe"
+            cc -x c -O2 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+                "$output" -lm -o "$output.exe"
             output="$output.exe"
         fi
         rc=0

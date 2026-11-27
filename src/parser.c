@@ -1042,22 +1042,20 @@ static ASTNode *parse_func(Parser *p, bool is_async) {
     return n;
 }
 
-/* Python-style function declaration: def name(params) -> Type { }
-   The current token must be `def`. Handles both `:Type` and `-> Type`
-   return-type forms. Also used for def-methods inside class/struct
-   bodies (the caller re-kinds the node to NODE_METHOD_DECL). */
+/* Long-form function declaration: fn name(params) Type { }.
+   Also used by legacy internal def-method nodes (the public front-end never
+   exposes a second declaration syntax). */
 static ASTNode *parse_def_func(Parser *p) {
     int line = cur(p)->line;
-    consume(p); /* eat 'def' */
+    consume(p); /* eat declaration keyword */
     ASTNode *n = node_new(NODE_FUNC_DECL, line);
     if (check(p, TOK_IDENT)) { n->sval = lu_strdup(cur(p)->value); consume(p); }
     match(p, TOK_LPAREN);
     parse_params(p, n);
     match(p, TOK_RPAREN);
-    /* return type: :Type or -> Type (-> is TOK_PTR_ACCESS in our lexer) */
-    if (match(p, TOK_COLON)) n->type_name = consume_type(p);
-    else if (match(p, TOK_PTR_ACCESS)) n->type_name = consume_type(p);
-    else if (match(p, TOK_ARROW)) n->type_name = consume_type(p);
+    /* The public spelling has no separator before the return type. */
+    if (!check(p, TOK_LBRACE) && !check(p, TOK_NEWLINE) && !check(p, TOK_EOF))
+        n->type_name = consume_type(p);
     skip_newlines(p);
     if (match(p, TOK_LBRACE)) {
         ASTNode *body = node_new(NODE_PROGRAM, line);
@@ -2265,7 +2263,7 @@ static ASTNode *parse_statement(Parser *p) {
         if (!strcmp(v, "fn") && peek_tok(p, 1)->type == TOK_LPAREN) {
             return parse_var_decl(p);
         }
-        /* fn name(params) -> ret { } — long form of Fn/name(...):ret { }.
+        /* fn name(params) ret { } — long form used by the Lu front-end.
            `fn(` above is the function-pointer type; `fn` followed by a
            name can only be a declaration. */
         if (!strcmp(v, "fn") && peek_tok(p, 1)->type == TOK_IDENT) {

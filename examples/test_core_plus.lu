@@ -1,19 +1,18 @@
-Lu
 
 struct Vec2 {
     pub x: int
     pub y: int
 
-    fn sum(self) -> int {
+    fn sum(self) int {
         ret self.x + self.y
     }
 }
 
-fn add(a: int, b: int) -> int {
+fn add(a: int, b: int) int {
     ret a + b
 }
 
-fn main() -> int {
+fn main() int {
     var a: int = add(8, 4)
     Pr(a)
 

@@ -69,7 +69,8 @@ for src in "$here"/good/*.lu; do
             fail=$((fail + 1))
             continue
         fi
-        if ! cc -std=c11 -O2 -o "$work/$name.cc" "$work/$name.c" \
+        if ! cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror \
+                -o "$work/$name.cc" "$work/$name.c" \
                 > "$work/$name.cc.err" 2>&1; then
             printf '[FAIL] %s: generated C does not build\n' "$name" >&2
             cat "$work/$name.cc.err" >&2

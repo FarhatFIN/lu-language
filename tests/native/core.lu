@@ -1,22 +1,21 @@
-Lu
 
 // Core language coverage for the native backend: functions, recursion,
 // globals, conditionals and the three loop forms.
 
 vid counter: int = 10
 
-fn square(n: int) -> int {
+fn square(n: int) int {
     ret n * n
 }
 
-fn fib(n: int) -> int {
+fn fib(n: int) int {
     if n < 2 {
         ret n
     }
     ret fib(n - 1) + fib(n - 2)
 }
 
-fn main() -> int {
+fn main() int {
     Pr(square(7))
     Pr(fib(10))
     Pr(counter + 5)

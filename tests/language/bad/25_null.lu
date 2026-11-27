@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     var p: ptr/byte = null
     ret 0
 }

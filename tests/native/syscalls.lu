@@ -1,13 +1,12 @@
-Lu
 
 // Raw syscalls and process exit: the native backend has no libc, so these go
 // straight to the kernel; the C backend lowers them to libc equivalents.
 
-fn shout(text: str) -> void {
+fn shout(text: str) void {
     Pr(text)
 }
 
-fn main() -> int {
+fn main() int {
     var buf: byte[4]
     set buf[0] = 104
     set buf[1] = 105

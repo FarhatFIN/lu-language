@@ -1,4 +1,3 @@
-Lu
 
 incl <std/io>
 
@@ -8,7 +7,7 @@ pack byte Flags {
     vid4..7 code: byte = 0
 }
 
-fn main() -> int {
+fn main() int {
     var f: Flags
     set f.lit = true
     set f.mode = 3

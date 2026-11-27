@@ -1,9 +1,8 @@
-Lu
 
 // Loops for the native backend: for-each, nested loops, break and continue.
 // `continue` must still advance the counter in `loop N` and `for x in arr`.
 
-fn main() -> int {
+fn main() int {
     var arr: int[6]
     set arr[0] = 1
     set arr[1] = 2

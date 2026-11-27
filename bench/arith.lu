@@ -1,6 +1,5 @@
-Lu/Strict
 
-fn main() -> int {
+fn main() int {
     var acc: int64 = 0
     var i: int64 = 0
     while i < 20000000 {

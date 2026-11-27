@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     var p: ptr/byte = Alloc(8)
     Del p
     set p[0] = 1

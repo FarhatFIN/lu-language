@@ -1,8 +1,8 @@
 # Lu — Language Specification
 
-Lu has one public source format. Every source file begins with `Lu` on a
-standalone meaningful line; comments and blank lines may precede it.
-The same front-end validates all input before internal lowering.
+Lu has one public source format. Source files have no language-marker header:
+the first meaningful token is an include or declaration. The same front-end
+validates all input before internal lowering.
 
 ## 1. Scope and conformance language
 
@@ -15,8 +15,8 @@ named in the same paragraph or table. Behaviour described with "does/is" is
 observed on the compiler but not yet test-linked, and is therefore not a
 promise — Annex A tracks the difference.
 
-A **conforming program** is UTF-8 source whose first token is `Lu` and
-which is accepted by the grammar (§3), the static rules (§4–§7) and the
+A **conforming program** is UTF-8 source accepted by the grammar (§3), the
+static rules (§4–§7) and the
 program-structure rules (§8). A **conforming implementation** accepts every
 conforming program with the semantics in §5–§9, rejects every program that
 violates a MUST NOT, and reports violations in the format of §10.
@@ -40,8 +40,11 @@ digit  = "0"…"9" ;
 Cyrillic in identifiers is not an identifier character and is rejected by the
 lexer ("unexpected character").
 
-Reserved words (20): `incl, vid, var, set, pub, fn, struct, if, else, while,
-loop, for, in, match, case, pack, Del, ret, break, continue`. `true` and
+Reserved words (19): `incl, vid, var, set, pub, fn, struct, if, else, while,
+loop, for, match, case, pack, Del, ret, break, continue`. `in` is contextual:
+it separates a `for` variable from its iterable and is the membership operator
+between expressions, but names the Uios input stream at the start of an
+expression. `true` and
 `false` are boolean literals. `Pr`, `PrBits`, `dv`, `Alloc`, `Memset`,
 `Memcpy`, `syscall` are built-in names, not keywords.
 
@@ -86,7 +89,7 @@ This grammar describes the public surface. A full differential check against
 the parser remains open (U-10).
 
 ```ebnf
-program   = "Lu" { item } ;
+program   = { item } ;
 item      = incl | global | struct | pack | fn ;
 incl      = "incl" ( "<" path ">" | STR ) ;
 path      = IDENT { "/" IDENT } ;
@@ -94,9 +97,9 @@ global    = "vid" IDENT ":" type [ "=" expr ] ;
 
 struct    = "struct" IDENT "{" { field | method } "}" ;
 field     = [ "pub" ] IDENT ":" type [ "=" expr ] ;
-method    = "fn" IDENT "(" [ params ] ")" [ "->" type ] block ;
+method    = "fn" IDENT "(" [ params ] ")" [ type ] block ;
 
-fn        = "fn" IDENT "(" [ params ] ")" [ "->" type ] block ;
+fn        = "fn" IDENT "(" [ params ] ")" [ type ] block ;
 params    = param { "," param } ;
 param     = "self" | IDENT ":" type ;
 
@@ -261,24 +264,28 @@ Evidence: `tests/language/good/02_bindings.lu`, `05_pack.lu`, `06_pack_small.lu`
 
 ## 7. Functions and main
 
-`fn name(p: T, …) -> R { … }`. `-> R` MAY be omitted for `void`. A function
+`fn name(p: T, …) R { … }`. The result type follows `)` directly, without a
+separator. It MAY be omitted for `void`. The retired `-> R` form MUST be
+rejected ("return type syntax '->' was removed"). A function
 has at most 6 parameters ("too many parameters (max 6)"). There is no
 overloading ("redeclaration of function"), no default arguments, and no
 varargs except built-in `Pr`. `self` is an ordinary first parameter.
 
-`fn main() -> int` is the entry point; its result is the process exit status.
-`fn main() -> void` exits 0. Code executes only inside functions; the top
+`fn main() int` is the entry point; its result is the process exit status.
+`fn main() void` (or `fn main()`) exits 0. Code executes only inside functions; the top
 level is declarations only (a global mutable `var` is rejected: "global
 state must be declared immutable with 'vid'").
 
-Evidence: `tests/language/good/09_fn.lu`, `10_main.lu`.
+Evidence: `tests/language/good/09_fn.lu`, `10_main.lu`;
+`tests/language/bad/40_legacy_return_arrow.lu`.
 
 ## 8. Program structure and `incl`
 
-Every file MUST begin with `Lu` on a standalone meaningful line. Comments,
-blank lines and a UTF-8 BOM may precede it. Missing or other markers are
-rejected with `first line must be 'Lu'`; there is no alternate dialect.
-Evidence: `tests/cli_test.sh`, `tests/include_test.sh`.
+Files MUST NOT use the retired standalone `Lu` source marker. It is rejected
+with `source header 'Lu' was removed; start with a declaration or include`.
+Comments, blank lines and a UTF-8 BOM may precede the first declaration.
+Evidence: `tests/cli_test.sh`, `tests/include_test.sh`,
+`tests/language/bad/39_legacy_header.lu`.
 
 `incl <name>` or `incl "name"` inserts another Lu source before type checking.
 
@@ -287,7 +294,7 @@ Evidence: `tests/cli_test.sh`, `tests/include_test.sh`.
    `<dir of luc>/../include`, then colon-separated `$LU_INCLUDE` entries.
 2. `.lu` is appended unless already present; an exact-name fallback also exists.
 3. Include-once uses canonical paths (`realpath`); diamonds and cycles terminate.
-4. Included files use the same `Lu` marker as the main source.
+4. Included Lu files are headerless, like the main source.
 5. A missing or invalid include is an error and creates no output file.
 6. `tensor.h` is the only supported C header and requires the C backend.
 7. The `std/` namespace is a built-in no-op; `Pr`, `PrBits` and `dv` are
@@ -305,20 +312,22 @@ Names below are available to Lu programs without a declaration.
 |---|---|---|---|
 | `Pr` | `Pr(v, …)` | print values separated by spaces, then `\n` | both |
 | `PrBits` | `PrBits(v)` | binary digits, width = type width | both |
-| `dv` | `dv(&x) -> bool` | raw `read(0, &x, sizeof(T))`; true when bytes were read. **Not** text parsing (U-06) | both |
-| `Alloc` | `Alloc(n) -> ptr/T` | allocate `n` elements of `T` | both |
+| `dv` | `dv(&x)`, result `bool` | raw `read(0, &x, sizeof(T))`; true when bytes were read. **Not** text parsing (U-06) | both |
+| `Alloc` | `Alloc(n)`, result `ptr/T` | allocate `n` elements of `T` | both |
 | `Memset` | `Memset(p, byte, n)` | fill `n` bytes | both |
 | `Memcpy` | `Memcpy(dst, src, n)` | copy `n` bytes | both |
 | `Del` | `Del p` | free | both |
 | `syscall` | `syscall(nr, …)` | Linux syscall | native; C backend through libc |
-| `Uios` | via `incl <Uios>` | `Uout`, `Uerr`, `Uin`, `<<`, `>>`, `get_line` | both |
+| `Uios` | via `incl <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line` | both |
 | tensor functions | via `incl <tensor.h>` | `tensor_*`, `Tensor` | C only |
 
 `str` has no concatenation operator in Lu: `a + b` on `str` is a type error.
 Build text with `Uios` or byte buffers (`str[0]` is a NUL byte).
 
 Evidence: `tests/language/good/11_input.lu`, `13_uios.lu`,
-`tests/native/syscalls.lu`.
+`23_in_contexts.lu`, `tests/native/syscalls.lu`. Retired stream names are
+rejected by `tests/language/bad/41_legacy_uout.lu` through
+`44_legacy_uerr.lu`.
 
 ## 10. Diagnostics
 
@@ -349,6 +358,10 @@ implemented (U-07). Stable messages are catalogued in `docs/meta/errors.md`.
 `luc` chooses the native backend unless `-c` or a `.c` output name is given.
 A program that needs a C-only class MUST be built with `-c`; selecting the
 native backend for `tensor.h` produces a diagnostic naming the exact command.
+The regression suite compiles emitted C11 with warnings enabled and promoted
+to errors (`-Wall -Wextra -Wpedantic -Werror`). Local declarations without an
+initializer are emitted with explicit zero initialization, matching the
+language rule in §6 rather than relying on indeterminate C automatic storage.
 
 Evidence: `tests/cli_test.sh`, `tests/language/good/13_uios.lu`,
 `tests/language/bad/35_asm.lu`, `36_c_header.lu`, `37_import.lu`.
@@ -367,7 +380,7 @@ The CLI banner is `Lu Compiler`; no product release number is exposed.
 | U-02 | String interpolation is absent. |
 | U-03 | `auto` type inference is absent. |
 | U-04 | `Vector` and general C FFI are absent. |
-| U-06 | `dv` reads raw bytes, not text numbers; use Uios for text input. |
+| U-06 | `dv` reads raw bytes, not text numbers; use `in` from Uios for text input. |
 | U-07 | Diagnostics have file/line/message, without column or structured hints. |
 | U-08 | Deep native recursion can exhaust the stack without a diagnostic. |
 | U-09 | Overflow, division by zero and expression evaluation order remain unspecified. |

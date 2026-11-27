@@ -1,0 +1,6 @@
+incl <Uios>
+
+fn main() int {
+    Uout << "old"
+    ret 0
+}

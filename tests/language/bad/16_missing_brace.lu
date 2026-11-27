@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     if true ret 0
     ret 1
 }

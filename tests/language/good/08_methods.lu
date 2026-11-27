@@ -1,21 +1,20 @@
-Lu
 
 incl <std/io>
 
 struct Hero {
     pub hp: int
 
-    fn alive(self) -> bool {
+    fn alive(self) bool {
         ret self.hp > 0
     }
 
-    fn hit(self, dmg: int) -> int {
+    fn hit(self, dmg: int) int {
         set self.hp = self.hp - dmg
         ret self.hp
     }
 }
 
-fn main() -> int {
+fn main() int {
     var h: Hero
     set h.hp = 100
     if h.alive() {

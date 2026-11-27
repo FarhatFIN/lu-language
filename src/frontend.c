@@ -1329,7 +1329,13 @@ static Type *unary(Frontend *v, Buf *b)
 
 static int prec_of(Frontend *v, Tok *t)
 {
-    if (t->kind == TK_ID && !strcmp(t->text, "in")) return 3;
+    /* `in` is contextual: between operands on one source line it is the
+       membership operator; at the start of a later line it may name the
+       Uios input stream (`in >> value`).  The surface lexer deliberately
+       omits newline tokens, so use token locations to preserve that boundary. */
+    if (t->kind == TK_ID && !strcmp(t->text, "in")) {
+        return v->pos > 0 && v->tk[v->pos - 1].line == t->line ? 3 : 0;
+    }
     if (t->kind != TK_PUNCT) return 0;
     if (!strcmp(t->text, "||")) return 1;
     if (!strcmp(t->text, "&&")) return 2;
@@ -2726,28 +2732,15 @@ static void parse_include(Frontend *v)
                     int  save_alloc  = v->nt_alloc;
                     int  save_pos    = v->pos;
                     const char *save_file = v->cur_file;
-                    int  first;
 
                     v->tk = NULL; v->nt = 0; v->nt_alloc = 0; v->pos = 0;
                     v->cur_file = full;
                     lex_all(v, src);
                     free(src);
 
-                    first = (v->nt >= 2 && v->tk[0].kind == TK_ID &&
-                             !strcmp(v->tk[0].text, "Lu") &&
-                             (v->tk[1].kind == TK_EOF ||
-                              v->tk[1].line > v->tk[0].line)) ? 1 : 0;
-                    if (first == 0 && !v->failed) {
-                        v->err[0] = '\0';
-                        v->failed = true;
-                        snprintf(v->err, sizeof v->err,
-                                 "%s:1: error: first line must be 'Lu'", full);
-                    }
-
                     {
                         Tok *add   = v->tk;
                         int  nadd  = v->nt - 1;   /* keep the main file's EOF */
-                        int  off   = first;
 
                         v->tk = save_tk;
                         v->nt = save_nt;
@@ -2756,7 +2749,7 @@ static void parse_include(Frontend *v)
                         v->cur_file = save_file;
 
                         if (!v->failed)
-                            splice_tokens(v, add, off, nadd - off);
+                            splice_tokens(v, add, 0, nadd);
                         else
                             free(add);
                     }
@@ -2838,7 +2831,12 @@ static void parse_struct(Frontend *v)
                 if (at_p(v, ",")) adv(v); else break;
             }
             expect_p(v, ")");
-            if (at_p(v, "->")) { adv(v); m->ret = parse_type(v); }
+            if (at_p(v, "->")) {
+                verr(v, cur(v)->line,
+                     "return type syntax '->' was removed; write the type directly after ')'");
+                return;
+            }
+            if (!at_p(v, "{")) m->ret = parse_type(v);
             if (v->scan) { parse_block_raw(v); continue; }
 
             /* emit */
@@ -2855,7 +2853,7 @@ static void parse_struct(Frontend *v)
                     buf_printf(&head, "%s: %s", m->pname[i], pt.s);
                     free(pt.s);
                 }
-                buf_puts(&head, ") -> ");
+                buf_puts(&head, ") ");
                 type_text(m->ret, &head);
                 open_block(v, &head, line);
                 free(head.s);
@@ -3033,7 +3031,12 @@ static void parse_fn(Frontend *v)
         break;
     }
     expect_p(v, ")");
-    if (at_p(v, "->")) { adv(v); f->ret = parse_type(v); }
+    if (at_p(v, "->")) {
+        verr(v, cur(v)->line,
+             "return type syntax '->' was removed; write the type directly after ')'");
+        return;
+    }
+    if (!at_p(v, "{")) f->ret = parse_type(v);
 
     if (v->scan) { parse_block_raw(v); return; }
 
@@ -3051,7 +3054,7 @@ static void parse_fn(Frontend *v)
             buf_printf(&head, "%s: %s", f->pname[i], pt.s);
             free(pt.s);
         }
-        buf_puts(&head, ") -> ");
+        buf_puts(&head, ") ");
         type_text(f->ret, &head);
         open_block(v, &head, line);
 
@@ -3121,6 +3124,11 @@ static void parse_global(Frontend *v)
 static void parse_program(Frontend *v)
 {
     while (!v->failed && cur(v)->kind != TK_EOF) {
+        if (at_id(v, "Lu")) {
+            verr(v, cur(v)->line,
+                 "source header 'Lu' was removed; start with a declaration or include");
+            return;
+        }
         if (at_id(v, "incl"))        { parse_include(v); continue; }
         if (at_id(v, "vid"))         { parse_global(v);  continue; }
         if (at_id(v, "var")) {
@@ -3139,19 +3147,19 @@ static void parse_program(Frontend *v)
 
 static const char *LU_PRELUDE =
     "\n"
-    "fn __lu_b2i(b: bool) -> int {\n"
+    "fn __lu_b2i(b: bool) int {\n"
     "    if b { return 1 }\n"
     "    return 0\n"
     "}\n"
-    "fn __lu_pkget(bits: int, shift: int, width: int) -> int {\n"
+    "fn __lu_pkget(bits: int, shift: int, width: int) int {\n"
     "    var mask: int = (1 << width) - 1\n"
     "    return (bits >> shift) & mask\n"
     "}\n"
-    "fn __lu_pkset(bits: int, shift: int, width: int, val: int) -> int {\n"
+    "fn __lu_pkset(bits: int, shift: int, width: int, val: int) int {\n"
     "    var mask: int = ((1 << width) - 1) << shift\n"
     "    return (bits & (~mask)) | ((val << shift) & mask)\n"
     "}\n"
-    "fn __lu_streq(a: str, b: str) -> bool {\n"
+    "fn __lu_streq(a: str, b: str) bool {\n"
     "    var i: int = 0\n"
     "    loop 4096 {\n"
     "        if a[i] != b[i] { return false }\n"
@@ -3160,7 +3168,7 @@ static const char *LU_PRELUDE =
     "    }\n"
     "    return false\n"
     "}\n"
-    "fn __lu_prbits(val: int, width: int) -> void {\n"
+    "fn __lu_prbits(val: int, width: int) void {\n"
     "    var buf: byte[80]\n"
     "    var i: int = 0\n"
     "    var k: int = width - 1\n"
@@ -3205,15 +3213,7 @@ char *lu_lower(const char *path, const char *src, char *err, size_t errcap)
     lex_all(&v, src);
     if (v.failed) goto fail;
 
-    if (v.nt < 2 || v.tk[0].kind != TK_ID ||
-        strcmp(v.tk[0].text, "Lu") ||
-        (v.tk[1].kind != TK_EOF && v.tk[1].line <= v.tk[0].line)) {
-        snprintf(v.err, sizeof v.err,
-                 "%s:1: error: first line must be 'Lu'", path);
-        v.failed = true;
-        goto fail;
-    }
-    v.pos = 1;
+    v.pos = 0;
 
     /* pass 1: signatures */
     v.scan = true;
@@ -3222,7 +3222,7 @@ char *lu_lower(const char *path, const char *src, char *err, size_t errcap)
 
     /* pass 2: emit */
     v.scan     = false;
-    v.pos      = 1;
+    v.pos      = 0;
     v.out_line = 1;
     v.out.len  = 0;
     if (v.out.s) v.out.s[0] = '\0';

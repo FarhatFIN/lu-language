@@ -1,10 +1,9 @@
-Lu
 
 // Indexed stores and loads where both the pointer and the index live in
 // cached registers. The base ends up in r12 (needs the disp32 SIB form) and
 // in r14; the index in r13. A wrong SIB encoding stores the address instead
 // of the value, so the printed sum catches it.
-fn main() -> int {
+fn main() int {
     var p: ptr/int64 = Alloc(64)
     var i: int64 = 0
     var q: ptr/int64 = Alloc(64)

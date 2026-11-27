@@ -1,11 +1,10 @@
-Lu
 
 // Signed division and modulo for the native backend. The backend turns
 // constant divisors into multiply-high sequences, so the edge cases
 // (INT64_MIN, negative divisors, powers of two, large constants) must
 // agree with the C backend exactly.
 
-fn main() -> int {
+fn main() int {
     var a0: int64 = 0
     var a1: int64 = 1
     var a2: int64 = 0 - 1

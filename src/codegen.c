@@ -2302,7 +2302,8 @@ static void gen_node(Codegen *cg, ASTNode *n) {
             cg_check_arity(cg, n->type_name, n->line, ctor, init0->children.count);
             const char *qual = (n->annot && !strcmp(n->annot, "const")) ? "const " : "";
             indent(cg);
-            emit(cg, "%s%s %s;\n", qual, n->type_name, n->sval ? n->sval : "_var");
+            emit(cg, "%s%s %s = {0};\n", qual, n->type_name,
+                 n->sval ? n->sval : "_var");
             if (ctor) {
                 indent(cg);
                 emit(cg, "%s_init(&%s", n->type_name, n->sval ? n->sval : "_var");
@@ -2333,6 +2334,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
            children are initialiser values. */
         int ndims = (int)n->ival;
         bool is_array = (n->op && !strcmp(n->op, "array")) || ndims > 0;
+        bool zero_vla = false;
         if (is_array && ndims > 0) {
             int n_init = n->children.count - ndims;  /* number of init values */
             bool has_init = n_init > 0;
@@ -2356,18 +2358,31 @@ static void gen_node(Codegen *cg, ASTNode *n) {
                     gen_array_init_elem(cg, n->children.items[i]);
                 }
                 emit(cg, "}");
+            } else {
+                /* Lu declarations without `=` have the type's zero value.
+                   C automatic arrays do not. Fixed arrays accept a brace
+                   initializer; a legacy variable-length array needs memset. */
+                bool fixed_size = true;
+                for (int d = 0; d < ndims; d++) {
+                    ASTNode *dim = d < n->children.count ? n->children.items[d] : NULL;
+                    if (!dim || dim->kind != NODE_LITERAL_INT) fixed_size = false;
+                }
+                if (fixed_size) emit(cg, " = {0}");
+                else zero_vla = true;
             }
         } else if (n->children.count > 0 && !is_array) {
             /* Non-array: children[0] is the initialiser. */
             emit(cg, " = ");
             gen_expr(cg, n->children.items[0]);
-        } else if (inferred_type &&
-                   (!strncmp(inferred_type, "Unique<", 7) ||
-                    !strncmp(inferred_type, "Shared<", 7))) {
-            /* Smart pointers must be initialized to NULL for safe cleanup */
+        } else {
+            /* Scalars, pointers, structs and smart-pointer wrappers all use
+               a valid C zero initializer for Lu's default-value semantics. */
             emit(cg, " = {0}");
         }
         emit(cg, ";\n");
+        if (zero_vla)
+            iemit(cg, "memset(%s, 0, sizeof(%s));\n",
+                  n->sval ? n->sval : "_var", n->sval ? n->sval : "_var");
         /* Auto-initialize Vector<T> variables */
         if (inferred_type && !strncmp(inferred_type, "Vector<", 7) && n->children.count == 0) {
             const char *vec_c_type = lu2c(inferred_type);
@@ -2381,6 +2396,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         cg_sym_add(cg, n->sval ? n->sval : "_ptr", n->type_name, true);
         iemit(cg, "%s *%s", lu2c(n->type_name), n->sval ? n->sval : "_ptr");
         if (n->children.count > 0) { emit(cg, " = "); gen_expr(cg, n->children.items[0]); }
+        else emit(cg, " = NULL");
         emit(cg, ";\n");
         return;
     }
@@ -3841,6 +3857,16 @@ void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
     /* emit runtime */
     emit_runtime(&cg);
 
+    /* Unused Lu bindings and parameters are legal. Keep generated programs
+       compatible with warning-as-error C builds without hiding correctness
+       diagnostics such as uninitialized reads or incompatible types. */
+    emit(&cg,
+"#pragma GCC diagnostic push\n"
+"#pragma GCC diagnostic ignored \"-Wunused-variable\"\n"
+"#pragma GCC diagnostic ignored \"-Wunused-parameter\"\n"
+"#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n\n"
+    );
+
     /* emit optimization hint comment */
     if (cg.opt_level >= 0)
         emit(&cg, "/* Lu opt level: O%d */\n\n", cg.opt_level);
@@ -3860,7 +3886,7 @@ void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
 "    __luc_argc = argc; __luc_argv = argv;\n"
 "    /* Lu entry point: call all #q blocks in order */\n"
 );
-    /* `fn main() -> T` forwards T as the process exit code, the way the
+    /* `fn main() T` forwards T as the process exit code, the way the
        native backend does; a void main still exits with 0. */
     bool forward_rc = cg.has_user_main && strcmp(cg.user_main_ret, "void") != 0;
     if (forward_rc)
@@ -3876,4 +3902,5 @@ void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
         emit(&cg, "    /* no blocks defined */\n");
     }
     emit(&cg, forward_rc ? "    return _lu_rc;\n}\n" : "    return 0;\n}\n");
+    emit(&cg, "#pragma GCC diagnostic pop\n");
 }

@@ -1,7 +1,7 @@
 # Contributing to Lu
 
-Lu has one public source format: a standalone `Lu` marker followed by the
-syntax defined in SPEC.md. Do not add generation labels, numbered product
+Lu has one public source format: a headerless sequence of includes and
+declarations defined in SPEC.md. Do not add generation labels, numbered product
 banners or alternate dialect entry points. The compiler's shared parser
 consumes an internal representation; it is not a public source interface.
 

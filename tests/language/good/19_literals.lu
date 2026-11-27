@@ -1,8 +1,7 @@
-// Comments may precede the format marker.
-/* Block comment before the header. */
-Lu
+// Comments may precede the first declaration.
+/* Block comments are allowed before source items. */
 
-fn main() -> int {
+fn main() int {
     vid hex: int = 0x2a
     vid binary: int = 0b101010
     vid separated: int = 1_000

@@ -1,0 +1,7 @@
+incl <Uios>
+
+fn main() int {
+    var value: int = 0
+    Uin >> value
+    ret 0
+}

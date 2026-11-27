@@ -437,6 +437,8 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_GE, ">=", line, col)); continue;
         }
         if (c == '-' && peek(l, 1) == '>') {
+            /* `->` remains pointer member access in the internal language;
+               public function return types no longer use this token. */
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_PTR_ACCESS, "->", line, col)); continue;
         }
         /* Compound assignment operators */
@@ -758,6 +760,7 @@ const char *token_type_name(TokenType t) {
         case TOK_INT_LIT: return "INT";
         case TOK_STR_LIT: return "STR";
         case TOK_BOOL_LIT: return "BOOL";
+        case TOK_PTR_ACCESS: return "PTR_ACCESS";
         case TOK_EOF: return "EOF";
         default: return "TOK";
     }

@@ -1,15 +1,14 @@
-Lu
 
 vid timeout: int = 5000
 
-fn check(a: int, b: int) -> bool {
+fn check(a: int, b: int) bool {
     if a == b {
         ret true
     }
     ret false
 }
 
-fn main() -> int {
+fn main() int {
     if 2 + 2 == 4 {
         Pr("Правильно! 2+2=4")
     } else {

@@ -1,43 +1,42 @@
-Lu
 
 // Uios: потоки ввода-вывода в духе <iostream>.
 // Здесь проверяется и вывод (`<<`, методы put_*), и ввод (`>>`, get_line).
 
 incl <Uios>
 
-fn main() -> int {
-    Uout << "hello" << Uendl
-    Uout << 42 << " " << -7 << " " << 0 << Uendl
-    Uout << true << " " << false << Uendl
+fn main() int {
+    out << "hello" << endl
+    out << 42 << " " << -7 << " " << 0 << endl
+    out << true << " " << false << endl
 
     var big: int64 = int64(1234567890123)
-    Uout << big << Uendl
+    out << big << endl
 
     var ch: byte = byte(65)
-    Uout << ch << Uendl
+    out << ch << endl
 
-    Uout.put_str("method").put_int(7).put_str("!").put_byte(byte(10))
-    Uout.flush()
+    out.put_str("method").put_int(7).put_str("!").put_byte(byte(10))
+    out.flush()
 
     var a: int = 0
     var b: int64 = 0
-    Uin >> a >> b
-    Uout << "a=" << a << " b=" << b << Uendl
+    in >> a >> b
+    out << "a=" << a << " b=" << b << endl
 
     var line: byte[128]
-    var n: int = Uin.get_line(&line[0], 128)
-    Uout << "len=" << n << " text="
-    Uout.put_chars(&line[0])
-    Uout << Uendl
+    var n: int = in.get_line(&line[0], 128)
+    out << "len=" << n << " text="
+    out.put_chars(&line[0])
+    out << endl
 
     var flag: bool = false
-    Uin >> flag
-    Uout << "flag=" << flag << Uendl
+    in >> flag
+    out << "flag=" << flag << endl
 
     var one: byte = byte(0)
-    Uin >> one
-    Uout << "byte=" << one << Uendl
+    in >> one
+    out << "byte=" << one << endl
 
-    Uerr << "stderr works" << Uendl
+    err << "stderr works" << endl
     ret 0
 }

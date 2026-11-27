@@ -1,0 +1,6 @@
+incl <Uios>
+
+fn main() int {
+    out << Uendl
+    ret 0
+}

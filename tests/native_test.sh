@@ -81,7 +81,8 @@ for src in ../tests/native/*.lu; do
         continue
     fi
 
-    if ! cc -std=c11 -O2 -o "$work/$name.cc" "$work/$name.c" 2> "$work/$name.cc.err"; then
+    if ! cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror \
+            -o "$work/$name.cc" "$work/$name.c" 2> "$work/$name.cc.err"; then
         printf '[FAIL] %s: generated C does not build\n' "$name" >&2
         cat "$work/$name.cc.err" >&2
         fail=1

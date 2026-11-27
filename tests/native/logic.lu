@@ -1,21 +1,20 @@
-Lu
 
 // Logical operators: `&&` and `||` produce a bool, short-circuit, and must
 // agree between the native and the C backend.  This is a regression test
 // for a native `||` that jumped to the false branch, so `true || x` came
 // out as false.
 
-fn yes(hits: ptr/int) -> bool {
+fn yes(hits: ptr/int) bool {
     set hits[0] = hits[0] + 1
     ret true
 }
 
-fn no(hits: ptr/int) -> bool {
+fn no(hits: ptr/int) bool {
     set hits[0] = hits[0] + 1
     ret false
 }
 
-fn main() -> int {
+fn main() int {
     var t: bool = true
     var f: bool = false
 

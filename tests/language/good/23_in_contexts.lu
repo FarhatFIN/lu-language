@@ -1,0 +1,20 @@
+incl <Uios>
+
+fn main() int {
+    var values: int[3] = [2, 4, 6]
+    var value: int = 0
+    in >> value
+
+    if value in values {
+        out << "present" << endl
+    } else {
+        out << "missing" << endl
+    }
+
+    var total: int = 0
+    for item in values {
+        set total = total + item
+    }
+    out << total << endl
+    ret 0
+}

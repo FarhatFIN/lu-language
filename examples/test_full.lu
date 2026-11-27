@@ -1,12 +1,11 @@
-Lu
 
 vid MAX: int = 10
 
-fn add(a: int, b: int) -> int {
+fn add(a: int, b: int) int {
     ret a + b
 }
 
-fn main() -> int {
+fn main() int {
     if 2 + 2 == 4 {
         Pr("2+2=4 ok")
     } else {

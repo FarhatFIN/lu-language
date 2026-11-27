@@ -1,6 +1,6 @@
 # Lu engineering checklist
 
-Lu has one public syntax, with `Lu` as the standalone source marker.
+Lu has one public, headerless syntax; source starts with an include or declaration.
 Read SPEC.md and the relevant implementation before changing behavior.
 
 - Front-end: src/frontend.c checks declarations, types, visibility, returns,

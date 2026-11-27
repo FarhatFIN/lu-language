@@ -1,6 +1,5 @@
-Lu
 
-fn main() -> int {
+fn main() int {
     vid words: str[2] = ["alpha", "beta"]
     for a in words {
         Pr(a)

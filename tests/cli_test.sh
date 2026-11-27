@@ -4,9 +4,7 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 cat > "$work/source file.lu" <<'LU'
-Lu
-
-fn main() -> int {
+fn main() int {
     Pr(42)
     ret 7
 }
@@ -42,7 +40,8 @@ test "$(cat "$work/stdout")" = 42
 test -s "$work/source file.c"
 # A .c output name selects C unless a backend was explicitly selected.
 ./luc "$work/source file.lu" -o "$work/implicit.c" 2> "$work/stderr"
-cc -std=c11 "$work/implicit.c" -o "$work/compiled"
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    "$work/implicit.c" -o "$work/compiled"
 rc=0
 "$work/compiled" > "$work/stdout" || rc=$?
 test "$rc" -eq 7
@@ -68,11 +67,21 @@ reject 'expected exactly one source file' ./luc "$work/source file.lu" extra
 reject 'Usage:' ./luc
 reject "$work/missing.lu" ./luc "$work/missing.lu"
 reject "$work/missing/out.c" ./luc -c "$work/source file.lu" -o "$work/missing/out.c"
-# No alternative dialect or implicit fallback may bypass Lu checking.
-for header in 'Lu/Strict' 'Lu/Language' 'LuExtra' 'Lu/StrictExtra' ''; do
-    printf '%s\nfn main() -> int { ret 0 }\n' "$header" > "$work/retired.lu"
+# The retired source marker and return arrow are rejected on both backends.
+printf 'Lu\nfn main() int { ret 0 }\n' > "$work/retired.lu"
+for backend in -n -c; do
+    reject "source header 'Lu' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
+    test ! -e "$work/rejected"
+done
+printf 'fn main() -> int { ret 0 }\n' > "$work/retired.lu"
+for backend in -n -c; do
+    reject "return type syntax '->' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
+    test ! -e "$work/rejected"
+done
+for header in 'Lu/Strict' 'Lu/Language'; do
+    printf '%s\nfn main() int { ret 0 }\n' "$header" > "$work/retired.lu"
     for backend in -n -c; do
-        reject "first line must be 'Lu'" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
+        reject "source header 'Lu' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
         test ! -e "$work/rejected"
     done
 done
@@ -80,9 +89,8 @@ if test -c /dev/full; then
     reject 'failed to write output' ./luc -c "$work/source file.lu" -o /dev/full
 fi
 cat > "$work/tensor.lu" <<'LU'
-Lu
 incl <tensor.h>
-fn main() -> int {
+fn main() int {
     var a: Tensor = tensor_full(2, 2, 3)
     var e: Tensor = tensor_eye(2)
     var s: Tensor = tensor_add(a, e)
@@ -95,7 +103,8 @@ fn main() -> int {
 }
 LU
 ./luc -c "$work/tensor.lu" -o "$work/tensor.c" 2> "$work/stderr"
-cc -std=c11 -I../include "$work/tensor.c" -lm -o "$work/tensor"
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -I../include "$work/tensor.c" -lm -o "$work/tensor"
 rc=0
 "$work/tensor" > "$work/stdout" || rc=$?
 test "$rc" -eq 2

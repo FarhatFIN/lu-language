@@ -1,5 +1,4 @@
-Lu
 
-fn twice(n: int) -> int {
+fn twice(n: int) int {
     ret n * 2
 }

@@ -1,9 +1,8 @@
-Lu
 
-fn broken_fn() -> int {
+fn broken_fn() int {
     ret 1
 }
 
-fn broken_fn() -> int {
+fn broken_fn() int {
     ret 2
 }

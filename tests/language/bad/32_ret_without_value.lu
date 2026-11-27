@@ -1,9 +1,8 @@
-Lu
 
-fn f() -> int {
+fn f() int {
     ret
 }
 
-fn main() -> int {
+fn main() int {
     ret f()
 }
