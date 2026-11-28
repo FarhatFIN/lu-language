@@ -4,6 +4,7 @@ src/luc
 *.obj
 *.out
 *.exe
+*.vsix
 
 # Generated C from .lu sources (keep checked-in references explicitly)
 *.lu.c

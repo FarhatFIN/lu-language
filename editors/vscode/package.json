@@ -1,0 +1,140 @@
+{
+  "name": "lu-language",
+  "displayName": "Lu Language",
+  "description": "Language support, diagnostics, build and run commands for Lu.",
+  "version": "0.2.0",
+  "publisher": "farhatfin",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FarhatFIN/lu-language.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Snippets"
+  ],
+  "keywords": [
+    "lu",
+    "systems programming",
+    "compiler"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:lu",
+    "onCommand:lu.check",
+    "onCommand:lu.buildNative",
+    "onCommand:lu.emitC",
+    "onCommand:lu.runNative"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "lu",
+        "aliases": [
+          "Lu",
+          "lu"
+        ],
+        "extensions": [
+          ".lu"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lu",
+        "scopeName": "source.lu",
+        "path": "./syntaxes/lu.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "lu",
+        "path": "./snippets/lu.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "lu.check",
+        "title": "Lu: Check Current File",
+        "category": "Lu"
+      },
+      {
+        "command": "lu.buildNative",
+        "title": "Lu: Build Native ELF",
+        "category": "Lu"
+      },
+      {
+        "command": "lu.emitC",
+        "title": "Lu: Emit C11",
+        "category": "Lu"
+      },
+      {
+        "command": "lu.runNative",
+        "title": "Lu: Run Current File (Native)",
+        "category": "Lu"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "lu.runNative",
+          "when": "resourceLangId == lu",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Lu",
+      "properties": {
+        "lu.compilerPath": {
+          "type": "string",
+          "default": "luc",
+          "description": "Path to luc. Supports ${workspaceFolder} and ${fileDirname}.",
+          "scope": "resource"
+        },
+        "lu.optimizationLevel": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Optimization level passed to luc build commands.",
+          "scope": "resource"
+        },
+        "lu.includePaths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Additional LU_INCLUDE directories. Supports ${workspaceFolder} and ${fileDirname}.",
+          "scope": "resource"
+        },
+        "lu.diagnostics.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run luc while editing Lu files.",
+          "scope": "resource"
+        },
+        "lu.diagnostics.debounceMs": {
+          "type": "integer",
+          "default": 350,
+          "minimum": 100,
+          "maximum": 5000,
+          "description": "Delay in milliseconds before checking changed Lu text.",
+          "scope": "resource"
+        }
+      }
+    }
+  }
+}

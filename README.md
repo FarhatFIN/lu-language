@@ -147,6 +147,7 @@ make check
 - [Руководство PDF](output/pdf/lu-guide-ru.pdf).
 - [Спецификация языка](SPEC.md).
 - [Системное программирование](docs/SYSTEMS.md).
+- [Расширение Visual Studio Code](editors/vscode/README.md).
 - [Проверка и выпуск](docs/RELEASE.md).
 - [Карта покрытия](tests/conformance/MAP.md).
 - [Границы паритета бэкендов](docs/meta/parity.md).
@@ -162,6 +163,7 @@ src/semantic.c   дополнительный анализ C-бэкенда
 src/x86.c        машинный код и статический ELF
 src/codegen.c    генератор C11
 include/         Uios и tensor.h
+editors/vscode/  подсветка, диагностика и команды VS Code
 examples/        поставляемые программы Lu
 tests/          проверки языка, CLI, примеров и бэкендов
 ```

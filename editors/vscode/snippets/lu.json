@@ -1,0 +1,84 @@
+{
+  "Main function": {
+    "prefix": "main",
+    "body": [
+      "fn main() int {",
+      "    ${1}",
+      "    ret 0",
+      "}"
+    ],
+    "description": "Lu program entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2}) ${3:int} {",
+      "    ${4}",
+      "    ret ${5:0}",
+      "}"
+    ],
+    "description": "Lu function"
+  },
+  "Void function": {
+    "prefix": "fnv",
+    "body": [
+      "fn ${1:name}(${2}) {",
+      "    ${3}",
+      "    ret",
+      "}"
+    ],
+    "description": "Lu void function"
+  },
+  "Mutable binding": {
+    "prefix": "var",
+    "body": "var ${1:name}: ${2:int} = ${3:0}",
+    "description": "Mutable Lu binding"
+  },
+  "Immutable binding": {
+    "prefix": "vid",
+    "body": "vid ${1:name}: ${2:int} = ${3:0}",
+    "description": "Immutable Lu binding"
+  },
+  "If block": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "    ${2}",
+      "}"
+    ],
+    "description": "Lu if block"
+  },
+  "For range": {
+    "prefix": "for",
+    "body": [
+      "for ${1:i} in ${2:0}..${3:end} {",
+      "    ${4}",
+      "}"
+    ],
+    "description": "Lu range loop"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "    ${2:field}: ${3:int}",
+      "}"
+    ],
+    "description": "Lu structure"
+  },
+  "Uios program": {
+    "prefix": "uios",
+    "body": [
+      "incl <Uios>",
+      "",
+      "fn main() int {",
+      "    var ${1:value}: ${2:int} = ${3:0}",
+      "    out << \"${4:Value}: \"",
+      "    in >> ${1:value}",
+      "    out << ${1:value} << endl",
+      "    ret 0",
+      "}"
+    ],
+    "description": "Program using Lu streams"
+  }
+}
