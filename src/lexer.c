@@ -1,9 +1,9 @@
 #include "lu.h"
 #include <stdarg.h>
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static char cur(Lexer *l) {
     return (l->pos < l->len) ? l->src[l->pos] : '\0';
 }
@@ -46,9 +46,9 @@ static Token make_tok(TokenType type, const char *val, int line, int col) {
     return t;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    read helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 
 /* read identifier-like word (letters, digits, underscore, dot) */
 static char *read_word(Lexer *l) {
@@ -170,7 +170,7 @@ static Token read_number(Lexer *l) {
     char *s = malloc(len + 1);
     if (!s) { fprintf(stderr, "out of memory\n"); exit(1); }
     memcpy(s, l->src + start, len); s[len] = '\0';
-    /* optional float suffix 3.14f — consumed, not stored */
+    /* optional float suffix 3.14f - consumed, not stored */
     if (is_float && (cur(l) == 'f' || cur(l) == 'F')) advance(l);
     Token t; t.value = s; t.line = line; t.col = col;
     t.type = is_float ? TOK_FLOAT_LIT : TOK_INT_LIT;
@@ -216,9 +216,9 @@ static char *read_bracket_payload(Lexer *l) {
     return lu_strdup(buf);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    keyword → token type
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static TokenType keyword_type(const char *w) {
     if (!strcmp(w, "Import"))    return TOK_IMPORT;
     if (!strcmp(w, "User"))      return TOK_USER;
@@ -246,9 +246,9 @@ static TokenType keyword_type(const char *w) {
     return TOK_IDENT;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    MAIN TOKENIZER
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 Lexer *lexer_new(const char *src) {
     Lexer *l = calloc(1, sizeof(Lexer));
     l->src = src; l->len = strlen(src); l->line = 1; l->col = 1;
@@ -275,28 +275,28 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             continue;
         }
 
-        /* ── Newline ── */
+        /* -- Newline -- */
         if (c == '\n') { advance(l); tl_add(&tl, make_tok(TOK_NEWLINE, "\n", line, col)); continue; }
 
-        /* ── Unicode guillemet string « (UTF-8: 0xC2 0xAB) ── */
+        /* -- Unicode guillemet string « (UTF-8: 0xC2 0xAB) -- */
         if ((unsigned char)c == 0xC2 && (unsigned char)peek(l, 1) == 0xAB) {
             char *s = read_string(l);
             tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
         }
 
-        /* ── Triple or regular string ── */
+        /* -- Triple or regular string -- */
         if (c == '"') {
             char *s = read_string(l);
             tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
         }
 
-        /* ── Single-quoted string '...' (Python-style) ── */
+        /* -- Single-quoted string -- */
         if (c == '\'') {
             char *s = read_string(l);
             tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
         }
 
-        /* ── f-string: f"..." / f'...' or f«...» — interpolation like Python ── */
+        /* -- Interpolated string: f"..." / f'...' or f«...» -- */
         if (c == 'f' && peek(l, 1) == '"') {
             advance(l); /* skip 'f' */
             char *s = read_string(l);
@@ -317,7 +317,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             tl_add(&tl, make_tok(TOK_STR_LIT, buf, line, col)); free(s); continue;
         }
 
-        /* ── Template string $« ── */
+        /* -- Template string $« -- */
         if (c == '$') {
             advance(l);
             if ((unsigned char)cur(l) == 0xC2 && (unsigned char)peek(l, 1) == 0xAB) {
@@ -328,13 +328,13 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             }
         }
 
-        /* ── Numbers ── */
+        /* -- Numbers -- */
         if (isdigit((unsigned char)c)) {
             Token t = read_number(l); t.line = line; t.col = col;
             tl_add(&tl, t); continue;
         }
 
-        /* ── Preprocessor directives #define #include #q[n] ── */
+        /* -- Preprocessor directives #define #include #q[n] -- */
         if (c == '#') {
             advance(l);
             if (isdigit((unsigned char)cur(l))) {
@@ -378,14 +378,14 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             free(w); continue;
         }
 
-        /* ── @ annotations ── */
+        /* -- @ annotations -- */
         if (c == '@') {
             advance(l);
             char *w = read_word(l);
             tl_add(&tl, make_tok(TOK_ANNOT, w, line, col)); free(w); continue;
         }
 
-        /* ── Multi-char operators before single-char ── */
+        /* -- Multi-char operators before single-char -- */
         /* Three-char operators first */
         if (c == '>' && peek(l, 1) == '>' && peek(l, 2) == '>') {
             advance(l); advance(l); advance(l);
@@ -475,13 +475,13 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             advance(l); advance(l); advance(l); tl_add(&tl, make_tok(TOK_LARROW, "<-", line, col)); continue;
         }
 
-        /* ── Lu/ prefix keywords ── */
+        /* -- Lu/ prefix keywords -- */
         if (c == 'L' && starts_with(l, "Lu/Language")) {
             for (int i = 0; i < 11; i++) advance(l);
             tl_add(&tl, make_tok(TOK_LANG_DECL, "Lu/Language", line, col)); continue;
         }
 
-        /* ── If/ Elif/ Else/ Pr/ To/ Fn/ Ret/ Call/ Loop/ Set/ Opt/ ── */
+        /* -- If/ Elif/ Else/ Pr/ To/ Fn/ Ret/ Call/ Loop/ Set/ Opt/ -- */
 #define KW_SLASH(kw, tok) \
         if (starts_with(l, kw "/")) { \
             for (int i = 0; kw[i]; i++) { advance(l); } advance(l); \
@@ -538,8 +538,8 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             tl_add(&tl, make_tok(TOK_CALL, "Call/", line, col)); continue;
         }
 
-        /* ── GAME ENGINE команды ── */
-        /* cr(obj;name) — создать объект */
+        /* -- GAME ENGINE команды -- */
+        /* cr(obj;name) - создать объект */
         if (starts_with(l, "cr(")) {
             advance(l); advance(l); advance(l); /* skip cr( */
             char buf[128]; int bi = 0;
@@ -551,7 +551,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             if (cur(l) == ')') advance(l);
             tl_add(&tl, make_tok(TOK_CR, buf, line, col)); continue;
         }
-        /* dam(obj;name) — нанести урон */
+        /* dam(obj;name) - нанести урон */
         if (starts_with(l, "dam(")) {
             advance(l); advance(l); advance(l); advance(l); /* skip dam( */
             char buf[128]; int bi = 0;
@@ -563,7 +563,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             if (cur(l) == ')') advance(l);
             tl_add(&tl, make_tok(TOK_DAM, buf, line, col)); continue;
         }
-        /* onl(obj;name) — только для этого объекта */
+        /* onl(obj;name) - только для этого объекта */
         if (starts_with(l, "onl(")) {
             advance(l); advance(l); advance(l); advance(l); /* skip onl( */
             char buf[128]; int bi = 0;
@@ -575,7 +575,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             if (cur(l) == ')') advance(l);
             tl_add(&tl, make_tok(TOK_ONL, buf, line, col)); continue;
         }
-        /* func(name) — вызов метода объекта */
+        /* func(name) - вызов метода объекта */
         if (starts_with(l, "func(")) {
             advance(l); advance(l); advance(l); advance(l); advance(l); /* skip func( */
             char buf[128]; int bi = 0;
@@ -589,7 +589,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
         }
         /* exp/cl are parsed as normal identifiers. This lets code use names
            such as `int exp` without the lexer turning them into commands. */
-        /* distance — дистанция (только как отдельное слово) */
+        /* distance - дистанция (только как отдельное слово) */
         if (starts_with(l, "distance") &&
             !(isalnum((unsigned char)peek(l, 8)) || peek(l, 8) == '_' || peek(l, 8) == '.')) {
             for (int i=0;i<8;i++) advance(l);
@@ -607,7 +607,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             tl_add(&tl, make_tok(TOK_PTR, "ptr/", line, col)); continue;
         }
 
-        /* cor/ cor:{...} — check for type then key */
+        /* cor/ cor:{...} - check for type then key */
         if (starts_with(l, "cor/")) {
             advance(l); advance(l); advance(l); advance(l);
             if (cur(l) == '{') {
@@ -675,7 +675,7 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             tl_add(&tl, make_tok(TOK_LINREF, buf, line, col)); continue;
         }
 
-        /* /lang/ us Lu /q[n] — language binding metadata.
+        /* /lang/ us Lu /q[n] - language binding metadata.
            Do not treat every '/' as metadata: plain '/' is division. */
         if (starts_with(l, "/lang/")) {
             for (int i = 0; i < 6; i++) advance(l); /* skip /lang/ */
@@ -688,14 +688,14 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             tl_add(&tl, make_tok(TOK_LANG_BIND, buf, line, col)); continue;
         }
 
-        /* ── Keywords that are plain words ── */
+        /* -- Keywords that are plain words -- */
         if (isalpha((unsigned char)c) || c == '_') {
             char *w = read_word(l);
             TokenType t = keyword_type(w);
             tl_add(&tl, make_tok(t, w, line, col)); free(w); continue;
         }
 
-        /* ── Single-char operators / punctuation ── */
+        /* -- Single-char operators / punctuation -- */
         {
             char s[2] = {c, '\0'};
             TokenType t = TOK_UNKNOWN;

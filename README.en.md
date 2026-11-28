@@ -1,0 +1,166 @@
+<p align="center"><img src="assets/logo.png" alt="Lu" width="160"></p>
+
+<p align="center"><a href="README.md">Русский</a> | <strong>English</strong></p>
+
+# Lu
+
+Lu is a compiled systems language with explicit static types. Its C compiler,
+`luc`, can write a static x86-64 ELF without an external assembler or linker.
+It can also emit C11.
+
+```lu
+fn main() int {
+    Pr("Hello, Lu!")
+    ret 0
+}
+```
+
+A source file starts with `incl` or a declaration. It has no `Lu` header.
+
+## Quick start
+
+Lu currently targets Linux x86-64. Building the compiler requires GNU Make
+and GCC:
+
+```sh
+make
+./src/luc -h
+./src/luc examples/showcase.lu make
+```
+
+The native backend does not need GCC, libc, an assembler, or a linker after
+`luc` has been built:
+
+```sh
+./src/luc -n examples/showcase.lu -o /tmp/lu-demo
+/tmp/lu-demo
+```
+
+The C backend emits C11:
+
+```sh
+./src/luc -c examples/showcase.lu -o /tmp/lu-demo.c
+gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
+/tmp/lu-demo-c
+```
+
+## Language basics
+
+```lu
+struct Counter {
+    value: int
+
+    fn add(self, step: int) int {
+        set self.value = self.value + step
+        ret self.value
+    }
+}
+
+fn main() int {
+    vid limit: int = 5
+    var counter: Counter
+    for i in 0..limit {
+        Pr(counter.add(i))
+    }
+    ret 0
+}
+```
+
+- `vid` declares an immutable binding, `var` a mutable one, and `set` assigns.
+- Types are required: `byte`, `int`, `int64`, `bool`, `str`, `ptr/T`, `T[N]`.
+- Functions use `fn` and return with `ret`.
+- Control flow includes `if`, `while`, `loop`, `for`, and `match`.
+- Structures have fields and methods with an explicit `self` parameter.
+- `pack` defines bit fields. `Alloc`, `Memcpy`, `Memset`, and `Del` manage memory.
+- `incl` loads Lu libraries once and resolves nested includes.
+
+Lu has no implicit numeric conversions, name shadowing, or mutable global
+variables. Conditions must have type `bool`. Semicolons are not used.
+
+## Systems profile
+
+The native backend can build small Linux x86-64 programs as static ELF files.
+Pointers, fixed arrays, manual memory management, and raw Linux system calls
+are available:
+
+```sh
+./src/luc -n examples/system.lu -o /tmp/lu-system
+/tmp/lu-system
+```
+
+See the [systems programming guide](docs/SYSTEMS.en.md) for the exact scope
+and safety limits.
+
+## Streams
+
+```lu
+incl <Uios>
+
+fn main() int {
+    var number: int = 0
+    out << "Number: "
+    in >> number
+    out << "Received: " << number << endl
+    ret 0
+}
+```
+
+`out`, `err`, and `in` work on both backends. `Pr` is available without an
+include. `dv(&x)` reads raw bytes; use `in >> x` for text input. In an
+expression such as `x in values`, `in` is the membership operator.
+
+## Backend support
+
+| Feature | Native ELF | C11 |
+|---|---|---|
+| Core types, structures, methods, arrays, `pack` | Yes | Yes |
+| `Uios`, Linux system calls | Yes | Yes |
+| `Tensor` through `incl <tensor.h>` | No | Yes |
+
+Tensor programs require `-Iinclude -lm` when compiling the generated C.
+General C headers, X11, `float`, `auto`, `Vector`, interpolated strings, and
+`str` concatenation are not part of the public language.
+
+Integer overflow, division by zero, and argument evaluation order are not yet
+specified. Pointer operations do not provide general memory safety. See
+[SPEC.md](SPEC.md) for the full contract.
+
+## Tests
+
+```sh
+make check
+```
+
+The suite covers the CLI, syntax, diagnostics, backend parity, examples, and
+include resolution. Generated C11 is compiled with
+`-Wall -Wextra -Wpedantic -Werror`.
+
+## Documentation
+
+- [Language specification](SPEC.md)
+- [Systems programming](docs/SYSTEMS.en.md)
+- [Visual Studio Code extension](editors/vscode/README.en.md)
+- [Build and release checks](docs/RELEASE.en.md)
+- [Conformance map](tests/conformance/MAP.md)
+- [Backend parity](docs/meta/parity.md)
+- [Russian PDF guide](output/pdf/lu-guide-ru.pdf)
+
+## Repository layout
+
+```text
+src/main.c       CLI and program execution
+src/frontend.c   public syntax, type checks, and incl
+src/lexer.c      internal representation lexer
+src/parser.c     shared AST construction
+src/semantic.c   additional C backend analysis
+src/x86.c        machine code and static ELF writer
+src/codegen.c    C11 generator
+include/         Uios and tensor.h
+editors/vscode/  VS Code highlighting, diagnostics, and commands
+examples/        shipped Lu programs
+tests/           language, CLI, example, and backend tests
+```
+
+## License
+
+[Apache License 2.0](LICENSE). Attribution notices are in [NOTICE](NOTICE).

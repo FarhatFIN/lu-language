@@ -1,6 +1,6 @@
 # Lu worklog
 
-## 19 November 2026 — one public language
+## 19 November 2026 - one public language
 
 Author requested a clean Lu name, removal of old language generations and a
 push. Public source files now use a standalone Lu marker. All CLI input uses

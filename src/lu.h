@@ -8,11 +8,11 @@
 #include <stdbool.h>
 #include <ctype.h>
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    TOKEN TYPES
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef enum {
-    /* L1 – SYSTEM */
+    /* L1 - SYSTEM */
     TOK_LANG_DECL,       /* Lu/Language          */
     TOK_IMPORT,          /* Import               */
     TOK_MODE,            /* M/ us *mode*         */
@@ -25,7 +25,7 @@ typedef enum {
     TOK_IFDEF,           /* #ifdef               */
     TOK_ENDIF,           /* #endif               */
 
-    /* L2 – LOGIC */
+    /* L2 - LOGIC */
     TOK_BLOCK_ID,        /* #q[n]                */
     TOK_BLOCK_END,       /* #q[n]:end            */
     TOK_IF,              /* If/                  */
@@ -42,14 +42,14 @@ typedef enum {
     TOK_OPT,             /* Opt/                 */
     TOK_ANNOT,           /* @export @async ...   */
 
-    /* L3 – USER */
+    /* L3 - USER */
     TOK_USER,            /* User                 */
     TOK_SND_MES,         /* snd:mes              */
     TOK_REC,             /* Rec/:                */
     TOK_FWD,             /* Fwd:mes              */
     TOK_DEL,             /* Del:mes              */
 
-    /* L4 – NETWORK */
+    /* L4 - NETWORK */
     TOK_SERVER,          /* Server               */
     TOK_COR,             /* cor/                 */
     TOK_INQ,             /* inq;                 */
@@ -57,7 +57,7 @@ typedef enum {
     TOK_ROUTE,           /* Route/               */
     TOK_BCAST,           /* Bcast{}              */
 
-    /* C-LEVEL – MEMORY */
+    /* C-LEVEL - MEMORY */
     TOK_PTR,             /* ptr/                 */
     TOK_REF,             /* Ref/                 */
     TOK_DEREF,           /* Deref/               */
@@ -116,16 +116,16 @@ typedef enum {
     TOK_TYPE_LIB,
     TOK_TYPE_VOID,
 
-    /* GAME ENGINE — игровые команды */
-    TOK_CR,            /* cr(obj;name)    — создать объект        */
-    TOK_DAM,           /* dam(obj;name)   — нанести урон          */
-    TOK_ONL,           /* onl(obj;name)   — только для объекта    */
-    TOK_VL,            /* vl              — переменная значения   */
-    TOK_OBJ,           /* obj             — объект                */
-    TOK_FUNC_CALL,     /* func(name)      — вызов функции объекта */
-    TOK_EXP,           /* exp             — создать/spawn         */
-    TOK_CL,            /* cl              — вызов блока           */
-    TOK_DIST,          /* distance        — дистанция между obj   */
+    /* GAME ENGINE - игровые команды */
+    TOK_CR,            /* cr(obj;name)    - создать объект        */
+    TOK_DAM,           /* dam(obj;name)   - нанести урон          */
+    TOK_ONL,           /* onl(obj;name)   - только для объекта    */
+    TOK_VL,            /* vl              - переменная значения   */
+    TOK_OBJ,           /* obj             - объект                */
+    TOK_FUNC_CALL,     /* func(name)      - вызов функции объекта */
+    TOK_EXP,           /* exp             - создать/spawn         */
+    TOK_CL,            /* cl              - вызов блока           */
+    TOK_DIST,          /* distance        - дистанция между obj   */
 
     /* LITERALS & IDENTIFIERS */
     TOK_INT_LIT,
@@ -184,9 +184,9 @@ typedef enum {
     TOK_UNKNOWN
 } TokenType;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    TOKEN
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct {
     TokenType type;
     char     *value;   /* heap-allocated copy */
@@ -194,9 +194,9 @@ typedef struct {
     int       col;
 } Token;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    AST NODE KINDS
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef enum {
     NODE_PROGRAM,
     NODE_LANG_DECL,
@@ -298,16 +298,16 @@ typedef enum {
     NODE_DAM_CALL,
     NODE_ONL_CALL,
     NODE_SND_GOTO,
-    /* v2.0 additions */
+    /* Additional nodes */
     NODE_FSTRING,       /* f-string: list of parts (literal str or expr) */
     NODE_MATCH,         /* match/case */
     NODE_DEFER,         /* defer statement */
-    NODE_ASM_STMT       /* asm { ... } — inline-блок, текст уходит в __asm__ */
+    NODE_ASM_STMT       /* asm { ... } - inline-блок, текст уходит в __asm__ */
 } NodeKind;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    AST NODE
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 struct ASTNode;
 typedef struct ASTNode ASTNode;
 
@@ -336,9 +336,9 @@ struct ASTNode {
     struct ASTNode *lhs;  /* structural left-hand side for NODE_SET */
 };
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    LEXER STATE
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct {
     const char *src;
     int         pos;
@@ -347,18 +347,18 @@ typedef struct {
     int         len;
 } Lexer;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    PARSER STATE
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct {
     Token  *tokens;
     int     count;
     int     pos;
 } Parser;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    SYMBOL TABLE
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 #define SYM_MAX 4096
 
 typedef struct {
@@ -376,9 +376,9 @@ typedef struct {
     int    count;
 } SymTable;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    BLOCK REGISTRY  (for Lin resolution)
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 #define BLOCK_REG_MAX 512
 
 typedef struct {
@@ -394,9 +394,9 @@ typedef struct {
     int       count;
 } BlockRegistry;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    CODEGEN STATE
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 
 /* Class registry entry: maps class name → its AST node, so codegen
    can resolve inherited methods. */
@@ -425,26 +425,26 @@ typedef struct {
     int       class_count;
     /* current class being generated (for super.method() resolution) */
     ASTNode *current_class;
-    /* user defined def main() — renamed to lu_user_main */
+    /* user defined def main() - renamed to lu_user_main */
     bool has_user_main;
     /* return type of that main, so the C wrapper can forward the exit code */
     char user_main_ret[32];
     /* программа содержит asm-блоки → глобали эмитятся volatile */
     bool has_asm;
-    /* типы элементов Vector<T>, реально использованные в программе —
+    /* типы элементов Vector<T>, реально использованные в программе -
        рантайм эмитится только для них (int не «бесплатно» предполагается) */
     char vector_elems[16][32];
     int  vector_elem_count;
-    /* v4.0: реестр пользовательских функций (имя → узел) для проверки
+    /* реестр пользовательских функций (имя → узел) для проверки
        arity вызовов и точного вывода возвращаемых типов */
     ASTNode *fn_nodes[512];
     char     fn_names[512][128];
     int      fn_node_count;
 } Codegen;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    FUNCTION PROTOTYPES
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 
 /* lexer.c */
 Lexer  *lexer_new(const char *src);

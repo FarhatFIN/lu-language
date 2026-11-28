@@ -1,8 +1,8 @@
 #include "lu.h"
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Symbol table helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void sym_add(SymTable *st, const char *name, const char *type,
                     int scope, bool is_ptr, bool is_func,
                     bool is_const, int decl_line) {
@@ -51,7 +51,7 @@ static bool semantic_is_class_like(NodeKind k) {
            k == NODE_STRUCT_DECL;
 }
 
-/* Программа импортирует C-заголовки — есть функции вне symtab (X11 и т.п.) */
+/* Программа импортирует C-заголовки - есть функции вне symtab (X11 и т.п.) */
 static bool g_has_c_headers = false;
 
 static bool semantic_is_method_like(NodeKind k) {
@@ -75,17 +75,17 @@ static const char *semantic_op_mangle(const char *op) {
     return "op";
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Enum lookup helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 /* Find the enum type that declares a member named `member`.
    Returns the enum name (e.g. "Color" for enum Color { RED, GREEN, BLUE }
    when looking up "RED"), or NULL if not found. */
 static const char *find_enum_for_member(SymTable *st, const char *member);
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Type compatibility check
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static bool types_compatible(const char *a, const char *b) {
     if (!a || !b) return true;          /* unknown → allow */
     if (!strcmp(a, b)) return true;
@@ -126,7 +126,7 @@ static bool types_compatible(const char *a, const char *b) {
                             !strcmp(b,"cor") || !strcmp(b,"msg") ||
                             !strcmp(b,"lib");
         /* If one side is a non-builtin type (i.e. an enum or class) and the
-           other is int, allow it — enums are stored as int. */
+           other is int, allow it - enums are stored as int. */
         if (!a_is_builtin && !strcmp(b, "int")) return true;
         if (!b_is_builtin && !strcmp(a, "int")) return true;
     }
@@ -178,9 +178,9 @@ static const char *infer_type(SymTable *st, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Cor key validation
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static bool validate_cor_key(const char *key, int line) {
     if (!key || !*key) {
         lu_warn(line, "empty cor/ key");
@@ -211,9 +211,9 @@ static bool validate_cor_key(const char *key, int line) {
     return true;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Enum lookup helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 /* Find the enum type that declares a member named `member`.
    Returns the enum name (e.g. "Color" for enum Color { RED, GREEN, BLUE }
    when looking up "RED"), or NULL if not found. */
@@ -248,10 +248,10 @@ static const char *find_enum_for_member(SymTable *st, const char *member) {
     return NULL;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    First-pass: collect all block/func declarations
    so forward calls don't produce false warnings
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void first_pass(ASTNode *node, SymTable *st, BlockRegistry *br) {
     if (!node) return;
     switch (node->kind) {
@@ -316,7 +316,7 @@ static void first_pass(ASTNode *node, SymTable *st, BlockRegistry *br) {
                     -1, false, true, false, node->line);
     }
     if (node->kind == NODE_CHAN_DECL && node->sval) {
-        /* channels are lu_chan_t* — register so `Recv/ch` and friends type-check */
+        /* channels are lu_chan_t* - register so `Recv/ch` and friends type-check */
         if (!sym_find(st, node->sval))
             sym_add(st, node->sval, "chan", -1, true, false, false, node->line);
     }
@@ -345,9 +345,9 @@ static void first_pass(ASTNode *node, SymTable *st, BlockRegistry *br) {
         first_pass(node->children.items[i], st, br);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Main recursive check
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope) {
     if (!node) return;
 
@@ -380,7 +380,7 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
                     eff_type = "int"; /* fallback when no initialiser or unknown type */
             }
             sym_add(st, node->sval, eff_type, scope, false, false, false, node->line);
-            /* type-check initialiser (skip for auto — already inferred) and for arrays */
+            /* type-check initialiser (skip for auto - already inferred) and for arrays */
             if (node->children.count > 0 && node->type_name &&
                 strcmp(node->type_name, "auto") != 0) {
                 ASTNode *init = node->children.items[0];
@@ -494,15 +494,15 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
                 snprintf(method, sizeof(method), "%s", dot + 1);
                 Symbol *os = sym_find(st, obj);
                 /* `super` is a special identifier for calling base-class
-                   methods — don't warn about it. */
+                   methods - don't warn about it. */
                 if (!os && !strcmp(obj, "super")) {
-                    /* no warning — super.method() is handled by codegen */
+                    /* no warning - super.method() is handled by codegen */
                 } else if (!os) {
                     lu_warn(node->line, "method call on undeclared object '%s'", obj);
                     g_parse_error_count++;
                 } else {
                     /* Built-in generic types (Vector<T>, Unique<T>, Shared<T>)
-                       have methods handled specially by codegen — don't warn
+                       have methods handled specially by codegen - don't warn
                        about unknown methods for them. */
                     bool is_builtin_generic =
                         !strncmp(os->type, "Vector<", 7) ||
@@ -545,7 +545,7 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
                 if (!is_backend_builtin(node->sval) && !sym_find(st, node->sval)) {
                     lu_warn(node->line, "call to undeclared function '%s'", node->sval);
                     /* C headers (Import "<...>") bring arbitrary functions the
-                       compiler cannot see — unresolved calls stay a soft warning
+                       compiler cannot see - unresolved calls stay a soft warning
                        there; in pure Lu programs they remain errors (typo catch). */
                     if (!g_has_c_headers)
                         g_parse_error_count++;
@@ -641,13 +641,13 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
             }
             if (!found && br->count > 0)
                 lu_warn(node->line,
-                    "Lin reference to '%s' — no block with matching Pr/ found",
+                    "Lin reference to '%s' - no block with matching Pr/ found",
                     node->sval);
         }
         break;
 
     case NODE_RETURN:
-        /* could check return type against enclosing function — future work */
+        /* Return coverage is checked by the public front-end. */
         break;
 
     case NODE_LOOP_EACH: {
@@ -672,12 +672,12 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
         check_node(node->children.items[i], st, br, scope);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Public entry point
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 bool semantic_check(ASTNode *root, SymTable *st) {
     check_library_usage(root);
-    /* ── Pre-populate C / Lu built-ins ── */
+    /* -- Pre-populate C / Lu built-ins -- */
     sym_add(st, "malloc",   "ptr",  -1, true,  true,  false, 0);
     sym_add(st, "calloc",   "ptr",  -1, true,  true,  false, 0);
     sym_add(st, "realloc",  "ptr",  -1, true,  true,  false, 0);
@@ -732,7 +732,7 @@ bool semantic_check(ASTNode *root, SymTable *st) {
     sym_add(st, "__lu_breakpoint", "void", -1, false, true, false, 0);
     sym_add(st, "__lu_watch",      "void", -1, false, true, false, 0);
 
-    /* ── Standard library: math ── */
+    /* -- Standard library: math -- */
     sym_add(st, "sqrt",  "float", -1, false, true, false, 0);
     sym_add(st, "pow",   "float", -1, false, true, false, 0);
     sym_add(st, "sin",   "float", -1, false, true, false, 0);
@@ -745,7 +745,7 @@ bool semantic_check(ASTNode *root, SymTable *st) {
     sym_add(st, "min",   "int",   -1, false, true, false, 0);
     sym_add(st, "max",   "int",   -1, false, true, false, 0);
 
-    /* ── Standard library: string ── */
+    /* -- Standard library: string -- */
     sym_add(st, "len",      "int",  -1, false, true, false, 0);
     sym_add(st, "upper",    "str",  -1, false, true, false, 0);
     sym_add(st, "lower",    "str",  -1, false, true, false, 0);
@@ -754,7 +754,7 @@ bool semantic_check(ASTNode *root, SymTable *st) {
     sym_add(st, "split",    "str",  -1, false, true, false, 0);
     sym_add(st, "join",     "str",  -1, false, true, false, 0);
 
-    /* ── Standard library: io ── */
+    /* -- Standard library: io -- */
     sym_add(st, "read_file",  "str",  -1, false, true, false, 0);
     sym_add(st, "write_file", "void", -1, false, true, false, 0);
     sym_add(st, "input",      "str",  -1, false, true, false, 0);
@@ -767,7 +767,7 @@ bool semantic_check(ASTNode *root, SymTable *st) {
             sym_add(st, api[i].name, api[i].result, -1, false, true, false, 0);
     }
 
-    /* ── Standard library: range ── */
+    /* -- Standard library: range -- */
     sym_add(st, "range", "ptr", -1, true, true, false, 0);
     /* Lu error codes */
     sym_add(st, "ERR_COR",  "int", -1, false, false, true, 0);
@@ -778,7 +778,7 @@ bool semantic_check(ASTNode *root, SymTable *st) {
 
     BlockRegistry br = {0};
 
-    /* C headers bring functions the compiler cannot see — unresolved
+    /* C headers bring functions the compiler cannot see - unresolved
        calls in such programs are soft warnings, not errors. */
     g_has_c_headers = false;
     for (int i = 0; i < root->children.count; i++) {
@@ -789,10 +789,10 @@ bool semantic_check(ASTNode *root, SymTable *st) {
             g_has_c_headers = true;
     }
 
-    /* ── Pass 1: collect all declarations forward ── */
+    /* -- Pass 1: collect all declarations forward -- */
     first_pass(root, st, &br);
 
-    /* ── Pass 2: semantic checks ── */
+    /* -- Pass 2: semantic checks -- */
     check_node(root, st, &br, -1);
 
     return true; /* non-fatal (warnings only) */

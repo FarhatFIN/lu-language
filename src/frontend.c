@@ -1,4 +1,4 @@
-/* frontend.c — public Lu syntax and type checking.
+/* frontend.c - public Lu syntax and type checking.
  *
  * The Lu surface is lowered to internal source text and handed to the
  * existing lexer/parser/semantic/codegen pipeline.  Both the native x86-64
@@ -34,7 +34,7 @@
 #include <string.h>
 #include <unistd.h>
 
-/* ─────────────────────────── tiny string buffer ─────────────────────────── */
+/* --------------------------- tiny string buffer --------------------------- */
 
 typedef struct {
     char  *s;
@@ -114,7 +114,7 @@ static char *xstrndup(const char *s, size_t n)
     return p;
 }
 
-/* ──────────────────────────────── types ────────────────────────────────── */
+/* -------------------------------- types ---------------------------------- */
 
 enum {
     TY_BYTE = 1,
@@ -190,7 +190,7 @@ static int type_bits(Type *t)
     return type_size(t) * 8;
 }
 
-/* ──────────────────────────────── tokens ───────────────────────────────── */
+/* -------------------------------- tokens --------------------------------- */
 
 enum { TK_EOF = 0, TK_ID, TK_NUM, TK_STR, TK_PUNCT };
 
@@ -202,7 +202,7 @@ typedef struct {
     const char *file;          /* source file the token came from */
 } Tok;
 
-/* ─────────────────────────── symbols / program ─────────────────────────── */
+/* --------------------------- symbols / program --------------------------- */
 
 typedef struct { char *name; Type *ty; bool is_vid; bool freed; } Var;
 
@@ -281,7 +281,7 @@ typedef struct {
     Type *cur_ret;
 } Frontend;
 
-/* ─────────────────────────────── utilities ─────────────────────────────── */
+/* ------------------------------- utilities ------------------------------- */
 
 static void verr_at(Frontend *v, const char *file, int line, const char *fmt, ...)
 {
@@ -517,7 +517,7 @@ static void check_field_visible(Frontend *v, Struct *s, Field *f, int line)
              f->name, s->name);
 }
 
-/* ───────────────────────────── lexer ───────────────────────────────────── */
+/* ----------------------------- lexer ------------------------------------- */
 
 static void add_tok(Frontend *v, int kind, char *text, long long num, int line, int col)
 {
@@ -673,7 +673,7 @@ static void lex_all(Frontend *v, const char *src)
     add_tok(v, TK_EOF, xstrdup(""), 0, line, col);
 }
 
-/* ─────────────────────────── output helpers ────────────────────────────── */
+/* --------------------------- output helpers ------------------------------ */
 
 static void nl(Frontend *v)
 {
@@ -780,7 +780,7 @@ static bool body(Frontend *v)
     }
     return !reachable;
 }
-/* ───────────────────────── type parsing ───────────────────────────────── */
+/* ------------------------- type parsing --------------------------------- */
 
 static Type *parse_type(Frontend *v);
 
@@ -835,7 +835,7 @@ static Type *parse_type(Frontend *v)
     return t;
 }
 
-/* ───────────────────────── expression emission ─────────────────────────── */
+/* ------------------------- expression emission --------------------------- */
 
 static Type *expr(Frontend *v, Buf *b);
 static Type *unary(Frontend *v, Buf *b);
@@ -1053,7 +1053,7 @@ static Type *primary(Frontend *v, Buf *b)
             verr(v, tk->line,
                  "Alloc(n) may only initialise a pointer declaration");
 
-        /* syscall(nr, args...) — forwarded to the backend untouched */
+        /* syscall(nr, args...) - forwarded to the backend untouched */
         if (!strcmp(s, "syscall") && peek(v, 1)->kind == TK_PUNCT &&
             !strcmp(peek(v, 1)->text, "(")) {
             int n = 0;
@@ -1650,7 +1650,7 @@ static Type *binary(Frontend *v, Buf *b, int minp)
 
 static Type *expr(Frontend *v, Buf *b) { return binary(v, b, 1); }
 
-/* ──────────────────────────── statements ───────────────────────────────── */
+/* ---------------------------- statements --------------------------------- */
 
 static void parse_bind(Frontend *v);
 static void parse_set(Frontend *v);
@@ -1834,7 +1834,7 @@ static void parse_bind(Frontend *v)
                          kind_name(ty->kind));
                 else
                     verr(v, line,
-                         "cannot initialise '%s' (%s) with %s — use an explicit conversion",
+                         "cannot initialise '%s' (%s) with %s - use an explicit conversion",
                          nt->text, kind_name(ty->kind), kind_name(it->kind));
             }
             buf_puts(&decl, " = ");
@@ -1992,7 +1992,7 @@ static void parse_set(Frontend *v)
                      kind_name(pl.ty->kind));
             else
                 verr(v, line,
-                     "cannot assign %s to %s — use an explicit conversion",
+                     "cannot assign %s to %s - use an explicit conversion",
                      kind_name(vt->kind), kind_name(pl.ty->kind));
         }
 
@@ -2478,7 +2478,7 @@ static void parse_memcpy(Frontend *v)
     free(b.s); free(a1.s); free(a2.s); free(a3.s);
 }
 
-/* ─────────────────────────── declarations ─────────────────────────────── */
+/* --------------------------- declarations ------------------------------- */
 
 static void parse_block_raw(Frontend *v)
 {
@@ -2494,7 +2494,7 @@ static void parse_block_raw(Frontend *v)
     } while (depth > 0 && cur(v)->kind != TK_EOF);
 }
 
-/* ─────────────────────────── include files ─────────────────────────────── */
+/* --------------------------- include files ------------------------------- */
 
 static bool file_readable(const char *p)
 {
@@ -3075,7 +3075,7 @@ static void parse_fn(Frontend *v)
     }
 }
 
-/* ─────────────────────────── program ───────────────────────────────────── */
+/* --------------------------- program ------------------------------------- */
 
 static void parse_global(Frontend *v)
 {
@@ -3143,7 +3143,7 @@ static void parse_program(Frontend *v)
     }
 }
 
-/* ─────────────────────────── prelude ───────────────────────────────────── */
+/* --------------------------- prelude ------------------------------------- */
 
 static const char *LU_PRELUDE =
     "\n"
@@ -3182,7 +3182,7 @@ static const char *LU_PRELUDE =
     "    print(buf)\n"
     "}\n";
 
-/* ─────────────────────────── entry point ───────────────────────────────── */
+/* --------------------------- entry point --------------------------------- */
 
 static void free_include_state(Frontend *v)
 {

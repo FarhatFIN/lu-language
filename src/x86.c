@@ -1,5 +1,5 @@
-/* ══════════════════════════════════════════════════════════════════
-   x86.c — native x86-64 backend for Lu
+/* ==================================================================
+   x86.c - native x86-64 backend for Lu
 
    Lowers the Lu AST straight to machine code and writes a static
    ELF64 executable for Linux. No libc, no gcc, no assembler, no
@@ -10,7 +10,7 @@
    Scope: the low-level core of the language. Classes, generics,
    floats, f-strings with runtime parts, X11 and tensors still go
    through the C backend (`luc -c`).
-   ══════════════════════════════════════════════════════════════════ */
+   ================================================================== */
 
 #include "x86.h"
 #include <stdarg.h>
@@ -21,9 +21,9 @@
 __extension__ typedef unsigned __int128 u128;
 #endif
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Layout constants
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 #define XV_PAGE       4096
 #define XV_BASE       0x400000ULL
 #define XV_CODE_OFF   0x1000
@@ -33,9 +33,9 @@ __extension__ typedef unsigned __int128 u128;
 #define XV_MAX_FIX    65536
 #define XV_MAX_ERR    20
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Growable byte buffer
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct { unsigned char *p; int len, cap; } Buf;
 
 static void buf_put(Buf *b, const void *d, int n) {
@@ -55,9 +55,9 @@ static void buf_u8(Buf *b, int v)  { unsigned char c = (unsigned char)v; buf_put
 static void buf_i32(Buf *b, int32_t v) { buf_put(b, &v, 4); }
 static void buf_i64(Buf *b, int64_t v) { buf_put(b, &v, 8); }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Types
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef enum {
     TY_VOID, TY_INT, TY_I64, TY_BYTE, TY_BOOL, TY_STR, TY_PTR, TY_STRUCT, TY_FLOAT
 } TyKind;
@@ -125,9 +125,9 @@ static Type *mk_ptr(Type *base) {
     return t;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Symbols
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct {
     char  name[128];
     Type *ty;        /* value type; for arrays the element type */
@@ -163,9 +163,9 @@ typedef struct { char name[64]; int64_t val; } EnumConst;
 static EnumConst g_enums[256];
 static int g_nenums;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Codegen state
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 typedef struct {
     Buf code, data;
 
@@ -192,9 +192,9 @@ typedef struct {
     const char *src;
 } X;
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Diagnostics
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void xfail(X *x, int line, const char *fmt, ...) {
     x->failed = true;
     if (x->nerr >= XV_MAX_ERR) return;
@@ -210,9 +210,9 @@ static void xfail(X *x, int line, const char *fmt, ...) {
                         "use `luc -c` for the full language)\n");
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Instruction encoder
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void e8(X *x, int v)  { buf_u8(&x->code, v); }
 static void e32(X *x, int32_t v) { buf_i32(&x->code, v); }
 static void e64(X *x, int64_t v) { buf_i64(&x->code, v); }
@@ -364,7 +364,7 @@ static void i_mod_rax(X *x) { e8(x, 0x48); e8(x, 0x89); e8(x, 0xD0); }
 static void i_shl(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE0); }
 static void i_sar(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xF8); }
 static void i_shr(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE8); }
-/* `cmp rax, rcx` — flags reflect `rax OP rcx`, i.e. `lhs OP rhs` given the
+/* `cmp rax, rcx` - flags reflect `rax OP rcx`, i.e. `lhs OP rhs` given the
    convention that lhs lives in rax and rhs in rcx. Keep the operand order
    this way round: swapping it inverts every signed relational operator. */
 static void i_cmp_rax_rcx(X *x) { e8(x, 0x48); e8(x, 0x39); e8(x, 0xC8); }
@@ -539,9 +539,9 @@ static void i_pop_reg(X *x, int reg) {
 enum { CC_E = 4, CC_NE = 5, CC_B = 2, CC_AE = 3, CC_L = 0xC, CC_GE = 0xD,
        CC_LE = 0xE, CC_G = 0xF };
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Labels and fixups
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static int new_label(X *x) {
     if (x->nlabels >= XV_MAX_LABEL) {
         xfail(x, 0, "program too complex: label table exhausted");
@@ -687,9 +687,9 @@ static void i_dec_slot(X *x, bool global, int doff, Type *t) {
     else modrm_mem(x, 1, 5, -doff);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Data section helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static int data_align(X *x, int n) {
     while (x->data.len % n) buf_u8(&x->data, 0);
     return x->data.len;
@@ -710,9 +710,9 @@ static int data_str(X *x, const char *s) {
     return off;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Small utilities
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static int align8(int n)  { return (n + 7) & ~7; }
 static int align16(int n) { return (n + 15) & ~15; }
 
@@ -774,14 +774,14 @@ static Var *push_var(const char *name, Type *ty, bool is_array, int count, int o
     return v;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Static register allocation for scalar locals
 
    Up to four 8-byte locals per function live in callee-saved registers
-   (r12–r15) for their whole lifetime. Callees preserve them, so calls
+   (r12-r15) for their whole lifetime. Callees preserve them, so calls
    need no spill; control-flow joins need no reconciliation. Address-taken
    variables stay in memory.
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 #define XV_MAX_CACHE 4
 static const int CACHE_REGS[XV_MAX_CACHE] = { 12, 13, 14, 15 };
 
@@ -842,9 +842,9 @@ static void cache_walk(X *x, ASTNode *n, ASTNode *body) {
         cache_walk(x, n->children.items[i], body);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Types from source names
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static Type *type_from_name(X *x, const char *n) {
     if (!n || !*n) return &ty_int;
     if (!strcmp(n, "int")) return &ty_int;
@@ -923,9 +923,9 @@ static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
     return true;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Constant folding
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static bool const_eval_expr(ASTNode *n, int64_t *out);
 
 static bool const_eval_expr(ASTNode *n, int64_t *out) {
@@ -984,9 +984,9 @@ static bool const_eval_expr(ASTNode *n, int64_t *out) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Expression typing
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static Type *etype(X *x, ASTNode *n);
 
 static Type *etype(X *x, ASTNode *n) {
@@ -1071,9 +1071,9 @@ static Type *etype(X *x, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Forward declarations
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_stmt(X *x, ASTNode *n);
 static void gen_expr(X *x, ASTNode *n);
 static void gen_addr(X *x, ASTNode *n);
@@ -1107,9 +1107,9 @@ static void zero_region(X *x, int off, int bytes) {
     place_label(x, done);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Address generation
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_addr_base(X *x, ASTNode *n) {
     Type *t = etype(x, n);
     if (is_ptr_like(t)) gen_expr(x, n);
@@ -1221,9 +1221,9 @@ static void gen_addr(X *x, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Print helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static int g_true_off = -1, g_false_off = -1, g_nl_off = -1;
 
 static void call_fn_named(X *x, const char *name, int line) {
@@ -1280,9 +1280,9 @@ static void emit_newline(X *x) {
     call_fn_named(x, "lu_puts", 0);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Binary operators
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static bool is_cmp_op(const char *op) {
     return !strcmp(op, "==") || !strcmp(op, "!=") || !strcmp(op, "<") ||
            !strcmp(op, "<=") || !strcmp(op, ">") || !strcmp(op, ">=");
@@ -1597,9 +1597,9 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
     i_jcc(x, jump_if_true ? CC_NE : CC_E, target);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Calls
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static const int SYSCALL_REGS[6] = { 7, 6, 2, 10, 8, 9 };  /* rdi rsi rdx r10 r8 r9 */
 static const int CALL_REGS[6]    = { 7, 6, 2, 1, 8, 9 };   /* System V            */
 
@@ -1715,9 +1715,9 @@ static void gen_call(X *x, ASTNode *n) {
     i_call(x, f->label);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Expressions
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_expr(X *x, ASTNode *n) {
     if (x->failed || !n) return;
 
@@ -1944,9 +1944,9 @@ static void gen_expr(X *x, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Local declaration sizing
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static int decl_bytes(X *x, ASTNode *n) {
     if (n->kind == NODE_PTR_DECL) return 8;
     Type *t = type_from_name(x, n->type_name);
@@ -1986,9 +1986,9 @@ static int count_locals(X *x, ASTNode *n) {
     return s;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Statements
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_var_decl(X *x, ASTNode *n) {
     Type *t;
     if (n->kind == NODE_PTR_DECL) {
@@ -2570,9 +2570,9 @@ static void gen_stmt(X *x, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Function emission
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static Type *fn_param_type(X *x, ASTNode *p) {
     if (p->kind == NODE_PTR_DECL)
         return mk_ptr(type_from_name(x, p->type_name ? p->type_name : "byte"));
@@ -2740,9 +2740,9 @@ static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int la
     x->epilogue = save_epi;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Collection passes
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void collect_structs(X *x, ASTNode *n) {
     if (!n) return;
     if (n->kind == NODE_STRUCT_DECL) {
@@ -2904,9 +2904,9 @@ static void collect_globals(X *x, ASTNode *n) {
         collect_globals(x, n->children.items[i]);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    ELF writer
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void put16(unsigned char *p, int off, uint16_t v) { memcpy(p + off, &v, 2); }
 static void put32(unsigned char *p, int off, uint32_t v) { memcpy(p + off, &v, 4); }
 static void put64(unsigned char *p, int off, uint64_t v) { memcpy(p + off, &v, 8); }
@@ -2979,9 +2979,9 @@ static bool write_elf(X *x, const char *path, int entry_off) {
     return true;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    The Lu runtime prelude
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static const char *LU_PRELUDE =
 "fn lu_strlen(s: ptr/byte) int64 {\n"
 "    var i: int64 = 0\n"
@@ -3057,9 +3057,9 @@ static const char *LU_PRELUDE =
 "    return\n"
 "}\n";
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Prelude merge
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static bool merge_prelude(X *x, ASTNode *root) {
     Lexer *lx = lexer_new(LU_PRELUDE);
     int tokc = 0;
@@ -3076,9 +3076,9 @@ static bool merge_prelude(X *x, ASTNode *root) {
     return true;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Public entry point
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     if (!root || !out_path) return false;
 

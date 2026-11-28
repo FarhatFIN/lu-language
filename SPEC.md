@@ -1,4 +1,4 @@
-# Lu — Language Specification
+# Lu - Language Specification
 
 Lu has one public source format. Source files have no language-marker header:
 the first meaningful token is an include or declaration. The same front-end
@@ -13,12 +13,12 @@ The key words MUST, MUST NOT, MAY are used in the RFC-2119 sense. A MUST
 statement is only used where a test in this repository checks it; the test is
 named in the same paragraph or table. Behaviour described with "does/is" is
 observed on the compiler but not yet test-linked, and is therefore not a
-promise — Annex A tracks the difference.
+promise - Annex A tracks the difference.
 
 A **conforming program** is UTF-8 source accepted by the grammar (§3), the
-static rules (§4–§7) and the
+static rules (§4-§7) and the
 program-structure rules (§8). A **conforming implementation** accepts every
-conforming program with the semantics in §5–§9, rejects every program that
+conforming program with the semantics in §5-§9, rejects every program that
 violates a MUST NOT, and reports violations in the format of §10.
 
 ## 2. Lexical structure
@@ -160,7 +160,7 @@ keyword (`unexpected token 'return'`); use `ret`.
 | `str` | 8 | pointer to immutable NUL-terminated bytes |
 | `ptr/T` | 8 | pointer to `T` |
 | `T[N]` | N × sizeof(T) | fixed-size array |
-| `void` | — | function result type only |
+| `void` | - | function result type only |
 
 There is no `float` type in Lu (`unknown type 'float'`), no `Vector` type,
 and no `auto` annotation (U-03/U-04). Primitive sizes are the native ABI
@@ -251,7 +251,7 @@ sides is **unspecified** (U-09): programs MUST NOT depend on it.
   reachable statement returns; `if`/`else if`/`else` returns when a final
   `else` exists and every branch returns; `match` returns when it has `else`
   and every `case` and the `else` return. `while`, `loop` and `for` may run
-  zero times, so a `ret` inside a loop does not count — place a `ret` after the
+  zero times, so a `ret` inside a loop does not count - place a `ret` after the
   loop. The same rule applies to non-`void` methods ("missing return in
   non-void method 'S.m'").
 - `Del p` is a statement, not an expression.
@@ -349,11 +349,11 @@ implemented (U-07). Stable messages are catalogued in `docs/meta/errors.md`.
 | structs, methods, `pack`, `match`, `incl` | yes | yes | core |
 | raw `syscall` | yes | yes (through libc) | core |
 | `Uios` | yes | yes | core |
-| `tensor.h`, `Tensor` | **no** — `luc` refuses with the C-backend recipe | yes | tensor |
-| `float` | not a Lu type | not a Lu type | — |
-| `Vector` | not in Lu | not in Lu | — |
-| inline `asm` | not in Lu (`unexpected token 'asm'`) | — | asm |
-| X11 / general C-header FFI | unsupported | unsupported | — |
+| `tensor.h`, `Tensor` | **no** - `luc` refuses with the C-backend recipe | yes | tensor |
+| `float` | not a Lu type | not a Lu type | - |
+| `Vector` | not in Lu | not in Lu | - |
+| inline `asm` | not in Lu (`unexpected token 'asm'`) | - | asm |
+| X11 / general C-header FFI | unsupported | unsupported | - |
 
 `luc` chooses the native backend unless `-c` or a `.c` output name is given.
 A program that needs a C-only class MUST be built with `-c`; selecting the
@@ -394,7 +394,7 @@ parser and AST are internal implementation details and cannot be selected
 as another input dialect. Both output backends consume the validated result.
 The CLI banner is `Lu Compiler`; no product release number is exposed.
 
-## Annex A — Known gaps
+## Annex A - Known gaps
 
 | ID | Gap |
 |---|---|
@@ -410,7 +410,7 @@ The CLI banner is `Lu Compiler`; no product release number is exposed.
 
 These are limitations of the current language, not implemented promises.
 
-## Annex B — Conformance map
+## Annex B - Conformance map
 
 `tests/conformance/MAP.md` links specification areas to their executable
 fixtures and records remaining coverage gaps.

@@ -1,9 +1,9 @@
 #include "lu.h"
 #include <stdarg.h>
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void emit(Codegen *cg, const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     vfprintf(cg->out, fmt, ap);
@@ -44,8 +44,7 @@ static const char *lu2c(const char *t) {
     if (!strcmp(t,"lib"))   return "void*";
     if (!strcmp(t,"void"))  return "void";
     if (!strcmp(t,"auto"))  return "int"; /* fallback, usually overridden */
-    /* Optional ?T → lowered to T* (NULL = no value, non-NULL = has value).
-       This is a simplification of Zig's ?T but works for the common case. */
+    /* Optional ?T is lowered to T*. NULL represents the empty case. */
     if (t[0] == '?') {
         static char obuf[128];
         const char *inner = t + 1;
@@ -53,8 +52,7 @@ static const char *lu2c(const char *t) {
         snprintf(obuf, sizeof(obuf), "%s*", c_inner);
         return obuf;
     }
-    /* Error union !T → lowered to T (errors handled via exceptions).
-       This is a simplification — real Zig !T carries an error code. */
+    /* Error union !T is lowered to T; error handling is emitted separately. */
     if (t[0] == '!') {
         return lu2c(t + 1);
     }
@@ -171,7 +169,7 @@ static bool node_is_class_like(ASTNode *n) {
 }
 
 /* Structs accept methods (lowered like class methods), but only take the
-   class-like path when they actually declare one — plain structs keep
+   class-like path when they actually declare one - plain structs keep
    their simple anonymous-typedef emission. */
 static bool struct_has_methods(ASTNode *n) {
     if (!n || n->kind != NODE_STRUCT_DECL) return false;
@@ -205,7 +203,7 @@ static const char *cg_class_base_name(ASTNode *cls);
 static void emit_c_ident(Codegen *cg, const char *name) {
     if (!name || !*name) { emit(cg, "_unknown"); return; }
 
-    /* Fast path: simple identifier with no dot/bracket — most common case. */
+    /* Fast path: simple identifier with no dot/bracket - most common case. */
     if (!strpbrk(name, ".[")) {
         emit(cg, "%s", name);
         return;
@@ -262,7 +260,7 @@ static void emit_c_ident(Codegen *cg, const char *name) {
         const char *field = sep + sep_advance;
 
         /* For "this->field" (already lowered from "this.field"), check if
-           the field is inherited — if so, rewrite to "this->base.field". */
+           the field is inherited - if so, rewrite to "this->base.field". */
         if (!strcmp(obj, "this") && cg->current_class) {
             const char *end = strpbrk(field, ".[");
             size_t flen = end ? (size_t)(end - field) : strlen(field);
@@ -314,7 +312,7 @@ static void emit_c_ident(Codegen *cg, const char *name) {
             }
         }
 
-        /* skip "this" and "super" — they are already lowered to this-> ... */
+        /* skip "this" and "super" - they are already lowered to this-> ... */
         if (strcmp(obj, "this") != 0 && strcmp(obj, "this->base") != 0) {
             Symbol *sym = cg_sym_find(cg, obj);
             if (sym && sym->is_ptr) {
@@ -620,9 +618,9 @@ static void emit_str_operand(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    F-string v2: real AST-based expression parsing
-   ─────────────────────────────────────────────
+   ---------------------------------------------
    F-strings are now parsed into NODE_FSTRING with children that are
    parts (annot="lit" for literal text, annot="expr" for expressions).
    The expressions are real AST nodes, so codegen can use the same
@@ -630,7 +628,7 @@ static void emit_str_operand(Codegen *cg, ASTNode *n) {
 
 /* Determine the kind ("int", "float", "bool", "str", "auto") of an
    AST expression for f-string conversion. */
-/* v4.0: реестр пользовательских функций (см. lu.h) — регистрируются
+/* реестр пользовательских функций (см. lu.h) - регистрируются
    в collect_functions, используются для проверки arity и точного
    возвращаемого типа. */
 static ASTNode *cg_fn_find(Codegen *cg, const char *name) {
@@ -679,7 +677,7 @@ static ASTNode *cg_class_find_ctor(Codegen *cg, ASTNode *cls) {
     return NULL;
 }
 
-/* Тип поля класса по имени (с обходом наследования). NULL — поля нет.
+/* Тип поля класса по имени (с обходом наследования). NULL - поля нет.
    *is_ptr устанавливается для массивных полей (массивы распадаются
    на указатели). */
 static const char *cg_class_field_type(Codegen *cg, const char *cls_name,
@@ -709,13 +707,13 @@ static const char *cg_class_field_type(Codegen *cg, const char *cls_name,
     return NULL;
 }
 
-/* ─────────────────────────────────────────────
-   v4.0: unified expression type inference.
+/* ---------------------------------------------
+   unified expression type inference.
    Возвращает Lu-тип выражения ("int", "float", "str", "bool", "byte",
-   имя класса, "Vector<T>", ...) из таблицы символов и реестра классов —
+   имя класса, "Vector<T>", ...) из таблицы символов и реестра классов -
    без эвристик по именам полей. is_ptr=true для указательных выражений
    (new T, Alloc, &x, chan). "auto" = не удалось определить.
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static const char *lu_type_of(Codegen *cg, ASTNode *n, bool *is_ptr) {
     if (is_ptr) *is_ptr = false;
     if (!n) return "auto";
@@ -789,7 +787,7 @@ static const char *lu_type_of(Codegen *cg, ASTNode *n, bool *is_ptr) {
         const char *rt = lu_type_of(cg, r, &rip);
         if (!strcmp(op, "+") && (!strcmp(lt, "str") || !strcmp(rt, "str")))
             return "str";
-        /* перегрузка оператора в классе: a + b, где a/b — экземпляры класса */
+        /* перегрузка оператора в классе: a + b, где a/b - экземпляры класса */
         if (!strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") ||
             !strcmp(op, "/") || !strcmp(op, "==") || !strcmp(op, "!=")) {
             const char *cands[2] = { lt, rt };
@@ -898,7 +896,7 @@ static const char *lu_type_of(Codegen *cg, ASTNode *n, bool *is_ptr) {
                         return "int";
                     }
                 }
-                /* метод класса — точный тип из реестра классов */
+                /* метод класса - точный тип из реестра классов */
                 ASTNode *declared_in = cg_class_resolve_method(cg, cg_class_find(cg, os->type),
                                                                dot + 1);
                 if (declared_in) {
@@ -937,7 +935,7 @@ static const char *lu_type_of(Codegen *cg, ASTNode *n, bool *is_ptr) {
                 return fret;
             }
         }
-        /* пользовательская функция — точный тип из реестра */
+        /* пользовательская функция - точный тип из реестра */
         ASTNode *fn = cg_fn_find(cg, n->sval);
         if (fn) {
             cg_check_arity(cg, n->sval, n->line, fn, n->children.count);
@@ -953,7 +951,7 @@ static const char *lu_type_of(Codegen *cg, ASTNode *n, bool *is_ptr) {
 
 static const char *expr_kind_from_ast(Codegen *cg, ASTNode *n);
 
-/* Legacy name-based heuristics — fallback for expressions the unified
+/* Legacy name-based heuristics - fallback for expressions the unified
    inference can't resolve (weird dotted idents on non-class bases etc.). */
 static const char *expr_kind_legacy(Codegen *cg, ASTNode *n) {
     if (!n) return "auto";
@@ -964,7 +962,7 @@ static const char *expr_kind_legacy(Codegen *cg, ASTNode *n) {
            field-name heuristics. */
         const char *dot = n->sval ? strchr(n->sval, '.') : NULL;
         if (dot && dot != n->sval && dot[1]) {
-            /* obj.field — apply field name heuristics */
+            /* obj.field - apply field name heuristics */
             const char *field = dot + 1;
             if (!strcmp(field, "read") || !strcmp(field, "online") ||
                 !strcmp(field, "is_group") || !strcmp(field, "active") ||
@@ -1120,18 +1118,18 @@ static const char *expr_kind_legacy(Codegen *cg, ASTNode *n) {
         return "auto";
     }
     case NODE_EXPR_INDEX: {
-        /* arr[i] — the result type is the element type of the array.
+        /* arr[i] - the result type is the element type of the array.
            We look up the base identifier's type (which is the element
            type, since that's how array vars are registered). This fixes
            the segfault where `f"{arr[i]}"` on an int array was emitted
-           as printf("%s", arr[i]) — treating the int as a char*. */
+           as printf("%s", arr[i]) - treating the int as a char*. */
         ASTNode *base = n->children.count > 0 ? n->children.items[0] : NULL;
         /* List literal [1,2,3][i] → int (compound literal of int) */
         if (base && base->kind == NODE_EXPR_INDEX && base->op &&
             !strcmp(base->op, "list")) {
             return "int";
         }
-        /* Nested indexing: matrix[i][j] — recurse on the base */
+        /* Nested indexing: matrix[i][j] - recurse on the base */
         if (base && base->kind == NODE_EXPR_INDEX) {
             return expr_kind_from_ast(cg, base);
         }
@@ -1156,23 +1154,23 @@ static const char *expr_kind_legacy(Codegen *cg, ASTNode *n) {
             }
         }
         /* Safe default: assume int (most common array element type).
-           This prevents the segfault — int→str conversion is always safe. */
+           This prevents the segfault - int→str conversion is always safe. */
         return "int";
     }
     case NODE_EXPR_TERNARY: {
-        /* cond ? a : b — infer from the "then" branch (a).
+        /* cond ? a : b - infer from the "then" branch (a).
            Both branches should have compatible types. */
         return expr_kind_from_ast(cg, n->children.count > 1 ? n->children.items[1] : NULL);
     }
     case NODE_NEW_EXPR:
-        /* new Type() returns Type* — treat as pointer (str for f-string) */
+        /* new Type() returns Type* - treat as pointer (str for f-string) */
         return "str";
     case NODE_EXPR_DEREF: {
-        /* *p — assume int for now (could be improved by tracking pointer types) */
+        /* Dereference type defaults to int when pointer type data is unavailable. */
         return "int";
     }
     case NODE_EXPR_REF:
-        /* &x — returns a pointer, treat as str (char*) */
+        /* &x - returns a pointer, treat as str (char*) */
         return "str";
     case NODE_FSTRING:
         return "str";
@@ -1181,7 +1179,7 @@ static const char *expr_kind_legacy(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* v4.0: unified entry point. Tries registry-based lu_type_of first;
+/* unified entry point. Tries registry-based lu_type_of first;
    falls back to legacy name heuristics when the type is unresolved.
    Old heuristic paths keep working, new ones are exact. */
 static const char *expr_kind_from_ast(Codegen *cg, ASTNode *n) {
@@ -1218,7 +1216,7 @@ static void emit_fstring_expr(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* v4.0: один аргумент print без перевода строки — тип берётся из
+/* один аргумент print без перевода строки - тип берётся из
    единого вывода (lu_type_of). lu_print не годится: он добавляет '\n'. */
 static void emit_print_arg(Codegen *cg, ASTNode *e) {
     const char *kind = expr_kind_from_ast(cg, e);
@@ -1235,9 +1233,9 @@ static void emit_print_arg(Codegen *cg, ASTNode *e) {
         gen_expr(cg, e);
         emit(cg, ") ? \"true\" : \"false\");\n");
     } else {
-        /* str — печатаем как char*, как в f-строках; auto — безопасный
+        /* str - печатаем как char*, как в f-строках; auto - безопасный
            lu_print: _Generic выберет функцию по фактическому C-типу
-           (printf("%s", long) — segfault). */
+           (printf("%s", long) - segfault). */
         if (!strcmp(kind, "str")) {
             iemit(cg, "printf(\"%%s\", ");
             gen_expr(cg, e);
@@ -1297,7 +1295,7 @@ static void emit_fstring_node(Codegen *cg, ASTNode *n) {
 static const char *infer_c_type(Codegen *cg, ASTNode *n);
 
 /* Nested-brace-aware initializer element: {{1,2},{3,4}} needs real
-   braces in C aggregate initializers — compound literals are rejected
+   braces in C aggregate initializers - compound literals are rejected
    there ("non-constant array expression"). */
 static void gen_array_init_elem(Codegen *cg, ASTNode *e) {
     if (e && e->kind == NODE_EXPR_INDEX && e->op && !strcmp(e->op, "list")) {
@@ -1344,7 +1342,7 @@ static const char *infer_c_type(Codegen *cg, ASTNode *n) {
         return lt;
     }
     case NODE_NEW_EXPR: {
-        /* new Type() → Type* (v4.0: через единый вывод типов) */
+        /* new Type() → Type* (через единый вывод типов) */
         bool ip = false;
         const char *lt = lu_type_of(cg, n, &ip);
         static char nb[128];
@@ -1368,7 +1366,7 @@ static const char *infer_c_type(Codegen *cg, ASTNode *n) {
         if (n->op && !strcmp(n->op, "slice")) return "lu_slice_t";
         return "int";
     default: {
-        /* v4.0: всё остальное — через единый вывод типов
+        /* всё остальное - через единый вывод типов
            (поля, методы, перегрузки операторов, тернарник, unop) */
         bool ip = false;
         const char *lt = lu_type_of(cg, n, &ip);
@@ -1382,14 +1380,14 @@ static const char *infer_c_type(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Expression emitter
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_expr(Codegen *cg, ASTNode *n) {
     if (!n) { emit(cg, "0"); return; }
     switch (n->kind) {
     case NODE_LITERAL_INT:
-        /* null literal — emit NULL */
+        /* null literal - emit NULL */
         if (n->sval && !strcmp(n->sval, "null")) {
             emit(cg, "NULL");
             break;
@@ -1400,7 +1398,7 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
     case NODE_LITERAL_BOOL:  emit(cg, "%s", n->bval ? "true" : "false"); break;
     case NODE_LITERAL_STR: {
         const char *v = n->sval ? n->sval : "";
-        /* f-string literal: $f... (legacy fallback — normally f-strings
+        /* f-string literal: $f... (legacy fallback - normally f-strings
            are parsed into NODE_FSTRING by parse_fstring). */
         if (v[0] == '$' && v[1] == 'f') {
             /* This should not happen with v2, but handle it as a plain string */
@@ -1542,7 +1540,7 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
         break;
     case NODE_EXPR_UNOP: {
         const char *op = n->op ? n->op : "!";
-        /* sizeof(type) / sizeof(expr) — v4.0 */
+        /* sizeof(type) / sizeof(expr) */
         if (!strcmp(op, "sizeof")) {
             if (n->type_name) {
                 emit(cg, "sizeof(%s)", lu2c(n->type_name));
@@ -1662,7 +1660,7 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
             obj[obj_len] = '\0';
             snprintf(method, sizeof(method), "%s", dot + 1);
 
-            /* super.method() — call the base class's method on this->base. */
+            /* super.method() - call the base class's method on this->base. */
             if (!strcmp(obj, "super") && cg->current_class) {
                 const char *base_name = cg_class_base_name(cg->current_class);
                 if (base_name) {
@@ -1684,7 +1682,7 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
                If the object's class doesn't declare the method directly,
                walk up the class hierarchy to find the base class that does,
                and emit Base_method(&obj.base, ...) (or Base_method(obj, ...)
-               for pointers — the base field is at offset 0 so the cast is
+               for pointers - the base field is at offset 0 so the cast is
                valid). */
             const char *emit_class = ty;       /* class name to prefix the method */
             bool need_base_cast = false;       /* if true, emit &obj.base */
@@ -1693,11 +1691,11 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
             if (cls) {
                 ASTNode *declared_in = cg_class_resolve_method(cg, cls, method);
                 if (declared_in && declared_in != cls) {
-                    /* Method is inherited — call Base_method on the base subobject. */
+                    /* Method is inherited - call Base_method on the base subobject. */
                     emit_class = declared_in->sval;
                     need_base_cast = true;
                 }
-                /* v4.0: arity check for class methods */
+                /* arity check for class methods */
                 if (declared_in) {
                     for (int i = 0; i < declared_in->children.count; i++) {
                         ASTNode *m = declared_in->children.items[i];
@@ -1738,7 +1736,7 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
             }
             emit(cg, ")");
         } else {
-            /* v4.0: arity check for plain user-function calls (builtins are
+            /* arity check for plain user-function calls (builtins are
                not in the fn registry, so cg_fn_find returns NULL for them) */
             ASTNode *fn = cg_fn_find(cg, name);
             if (fn) cg_check_arity(cg, name, n->line, fn, n->children.count);
@@ -1764,15 +1762,15 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
         break;
     }
     case NODE_ALLOC:
-        /* Alloc/type:count — usable as an expression (returns pointer) */
+        /* Alloc/type:count - usable as an expression (returns pointer) */
         emit(cg, "malloc(sizeof(%s) * (", lu2c(n->type_name));
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
         emit(cg, "))");
         break;
     case NODE_NEW_EXPR:
-        /* new Type() — allocate. new Type(args) — allocate + init for primitives.
+        /* new Type() - allocate. new Type(args) - allocate + init for primitives.
            Use lu2c() to translate Lu type names to C (str→char*, float→double, etc.).
-           v4.0: для классов/структур — calloc + конструктор (CTOR или метод init):
+           для классов/структур - calloc + конструктор (CTOR или метод init):
            new Vec2(1,2) → ({ Vec2 *_t = calloc(1, sizeof(Vec2)); Vec2_init(_t, 1, 2); _t; }) */
         if (cg_class_find(cg, n->sval ? n->sval : "")) {
             const char *ty = n->sval;
@@ -1813,9 +1811,9 @@ static void gen_expr(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Statement / declaration emitter
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void gen_block_body(Codegen *cg, ASTNode *n) {
     for (int i = 0; i < n->children.count; i++)
         gen_node(cg, n->children.items[i]);
@@ -2055,7 +2053,7 @@ static bool top_level_skip_after_preamble(ASTNode *n) {
     case NODE_STRUCT_DECL: case NODE_UNION_DECL: case NODE_ENUM_DECL:
     case NODE_FUNC_DECL: case NODE_ASYNC_FUNC:
     case NODE_VAR_DECL:  /* emitted as globals in pre-pass */
-    case NODE_PTR_DECL:  /* emitted as globals in pre-pass (v4.0) */
+    case NODE_PTR_DECL:  /* emitted as globals in pre-pass */
         return true;
     default:
         return node_is_class_like(n);
@@ -2096,7 +2094,7 @@ static void gen_top_level(Codegen *cg, ASTNode *root) {
     }
 
     /* Global variable declarations (top-level NODE_VAR_DECL without initialiser
-       or with constant initialiser) — emitted before functions so functions
+       or with constant initialiser) - emitted before functions so functions
        can reference them. */
     for (int i = 0; root && i < root->children.count; i++) {
         ASTNode *n = root->children.items[i];
@@ -2110,7 +2108,7 @@ static void gen_top_level(Codegen *cg, ASTNode *root) {
             }
             /* Use emit_c_decl for function pointer globals, but prefix
                with 'static'. For non-fn types, emit directly.
-               Если в программе есть asm-блок — глобали volatile:
+               Если в программе есть asm-блок - глобали volatile:
                оптимизатор не видит записей из __asm__ и вычищает их. */
             const char *gqual = cg->has_asm ? "static volatile " : "static ";
             if (n->annot && !strcmp(n->annot, "const")) gqual = "static const ";
@@ -2142,8 +2140,8 @@ static void gen_top_level(Codegen *cg, ASTNode *root) {
             emit(cg, ";\n");
             cg_sym_add(cg, n->sval ? n->sval : "_g", n->type_name, false);
         } else if (n->kind == NODE_PTR_DECL) {
-            /* ptr/T name = expr at file scope — must precede functions that
-               use it, so emit it in the globals pre-pass (v4.0 fix). */
+            /* ptr/T name = expr at file scope - must precede functions that
+               use it, so emit it in the globals pre-pass. */
             const char *t = lu2c(n->type_name);
             const char *pqual = cg->has_asm ? "static volatile " : "static ";
             emit(cg, "%s%s *%s", pqual, t, n->sval ? n->sval : "_g");
@@ -2200,10 +2198,10 @@ static void gen_node(Codegen *cg, ASTNode *n) {
 
     switch (n->kind) {
 
-    /* ── Top-level ignored for codegen ── */
+    /* -- Top-level ignored for codegen -- */
     case NODE_LANG_DECL:
     case NODE_IMPORT:
-        /* already emitted in pre-pass above forward-decls — skip here */
+        /* already emitted in pre-pass above forward-decls - skip here */
         return;
     case NODE_MODULE:
     case NODE_OPT:      /* handled at init */
@@ -2215,7 +2213,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
             gen_node(cg, n->children.items[i]);
         return;
 
-    /* ── Preprocessor ── */
+    /* -- Preprocessor -- */
     case NODE_DEFINE:
         emit(cg, "#define %s ", n->sval ? n->sval : "X");
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
@@ -2225,7 +2223,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, "#include %s\n", n->sval ? n->sval : "");
         return;
 
-    /* ── Const / config ── */
+    /* -- Const / config -- */
     case NODE_DEF_CONST:
         iemit(cg, "static const int %s = ", n->sval ? n->sval : "_const");
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
@@ -2237,14 +2235,14 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, " */\n");
         return;
 
-    /* ── Mode ── */
+    /* -- Mode -- */
     case NODE_MODE:
         iemit(cg, "/* mode: %s */\n", n->sval ? n->sval : "");
         if (n->sval && !strcmp(n->sval, "*debug*"))
             cg->debug_mode = true;
         return;
 
-    /* ── Block #q[n] → void _qN(void) ── */
+    /* -- Block #q[n] → void _qN(void) -- */
     case NODE_BLOCK: {
         emit(cg, "\nvoid _q%d(void) {\n", n->block_n);
         cg->indent++;
@@ -2262,10 +2260,10 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Variable declaration ── */
+    /* -- Variable declaration -- */
     case NODE_VAR_DECL: {
         /* auto type inference: auto x = expr → infer type from expr.
-           v4.0: единый вывод lu_type_of даёт Lu-тип + признак указателя
+           единый вывод lu_type_of даёт Lu-тип + признак указателя
            (auto d = new Vec2(...) → d: Vec2*); старый back-map из C-типов
            остаётся фолбэком для особых случаев (лямбды, срезы). */
         const char *inferred_type = n->type_name;
@@ -2293,7 +2291,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         }
         cg_sym_add(cg, n->sval ? n->sval : "_var", inferred_type, var_is_ptr);
         /* C++-style value construction: Vec2 a = new Vec2(1, 2) →
-           Vec2 a; Vec2_init(&a, 1, 2); — нельзя присвоить указатель значению. */
+           Vec2 a; Vec2_init(&a, 1, 2); - нельзя присвоить указатель значению. */
         ASTNode *init0 = (n->children.count == 1) ? n->children.items[0] : NULL;
         if (init0 && init0->kind == NODE_NEW_EXPR && !var_is_ptr &&
             n->type_name && strcmp(n->type_name, "auto") &&
@@ -2339,7 +2337,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
             int n_init = n->children.count - ndims;  /* number of init values */
             bool has_init = n_init > 0;
             /* If we have an initialiser and the first dim is not a literal,
-               C can't size a VLA from an initialiser — emit [] for that dim. */
+               C can't size a VLA from an initialiser - emit [] for that dim. */
             for (int d = 0; d < ndims; d++) {
                 ASTNode *dim = n->children.items[d];
                 bool literal = dim && dim->kind == NODE_LITERAL_INT;
@@ -2391,7 +2389,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Pointer declaration ── */
+    /* -- Pointer declaration -- */
     case NODE_PTR_DECL: {
         cg_sym_add(cg, n->sval ? n->sval : "_ptr", n->type_name, true);
         iemit(cg, "%s *%s", lu2c(n->type_name), n->sval ? n->sval : "_ptr");
@@ -2401,10 +2399,10 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Function declaration ── */
+    /* -- Function declaration -- */
     case NODE_FUNC_DECL:
     case NODE_ASYNC_FUNC:
-        /* Пользовательская main() конфликтует с сгенерированной точкой входа —
+        /* Пользовательская main() конфликтует с сгенерированной точкой входа -
            переименовываем в lu_user_main и вызываем первой из настоящего main. */
         if (n->sval && !strcmp(n->sval, "main")) {
             gen_function_definition_named(cg, n, cg_rename_main(cg, n), NULL);
@@ -2413,7 +2411,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         gen_function_definition_named(cg, n, n->sval ? n->sval : "_fn", NULL);
         return;
 
-    /* ── If ── */
+    /* -- If -- */
     case NODE_IF: {
         iemit(cg, "if (");
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
@@ -2441,7 +2439,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Loops ── */
+    /* -- Loops -- */
     case NODE_LOOP: {
         int li = cg->label_counter++;
         iemit(cg, "for (int _i%d = 0; _i%d < ", li, li);
@@ -2544,7 +2542,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── GAME ENGINE команды ── */
+    /* -- GAME ENGINE команды -- */
 
     /* cr(obj;zombie)exp → создать структуру объекта */
     case NODE_CR: {
@@ -2615,11 +2613,10 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* Pr/ → printf ── */
+    /* Pr/ → printf -- */
     case NODE_PR: {
         if (n->children.count == 0) { iemit(cg, "printf(\"\\n\");\n"); return; }
-        /* Python-style multi-arg: print(a, b, c) → values separated by
-           spaces, one trailing newline. */
+        /* Multi-argument print separates values with spaces and adds a newline. */
         if (n->children.count > 1) {
             for (int i = 0; i < n->children.count; i++) {
                 if (i) iemit(cg, "printf(\" \");\n");
@@ -2665,12 +2662,12 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── To/ → inline child statement ── */
+    /* -- To/ → inline child statement -- */
     case NODE_TO:
         if (n->children.count > 0) gen_node(cg, n->children.items[0]);
         return;
 
-    /* ── Set/ → assignment (plain or compound) ── */
+    /* -- Set/ → assignment (plain or compound) -- */
     case NODE_SET: {
         indent(cg);
         emit_c_ident(cg, n->sval ? n->sval : "_var");
@@ -2689,7 +2686,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Return ── */
+    /* -- Return -- */
     case NODE_RETURN:
         if (n->sval && !strcmp(n->sval, "__break__")) {
             iemit(cg, "break;\n");
@@ -2708,14 +2705,14 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ";\n");
         return;
 
-    /* ── Function call statement ── */
+    /* -- Function call statement -- */
     case NODE_FUNC_CALL:
         iemit(cg, "");
         gen_expr(cg, n);
         emit(cg, ";\n");
         return;
 
-    /* ── Lin reference: Def:anw(expr)/Lin ── */
+    /* -- Lin reference: Def:anw(expr)/Lin -- */
     case NODE_LINREF: {
         /* sval = the expression from Def:anw(...) e.g. "2+2" */
         /* Look up in block registry for a block whose Pr/ matches */
@@ -2737,14 +2734,14 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── User declaration ── */
+    /* -- User declaration -- */
     case NODE_USER_DECL:
         iemit(cg, "/* User: %s */\n", n->sval ? n->sval : "");
         iemit(cg, "lu_user_t _user = lu_user_new(\"%s\");\n",
               n->sval ? n->sval : "");
         return;
 
-    /* ── Memory management ── */
+    /* -- Memory management -- */
     case NODE_ALLOC: {
         /* used as expression in var decl; here emit as standalone call */
         iemit(cg, "malloc(sizeof(%s) * (", lu2c(n->type_name));
@@ -2774,7 +2771,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ");\n");
         return;
 
-    /* ── Try/Catch/Finally ── */
+    /* -- Try/Catch/Finally -- */
     case NODE_TRY: {
         int label = cg->label_counter++;
         iemit(cg, "{\n");
@@ -2822,7 +2819,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Throw ── */
+    /* -- Throw -- */
     case NODE_THROW:
         iemit(cg, "lu_throw(");
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
@@ -2833,7 +2830,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ");\n");
         return;
 
-    /* ── Struct ── */
+    /* -- Struct -- */
     case NODE_STRUCT_DECL: {
         emit(cg, "\ntypedef struct {\n");
         cg->indent++;
@@ -2858,7 +2855,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, "} %s;\n", n->sval ? n->sval : "_struct");
         return;
     }
-    /* ── Union ── */
+    /* -- Union -- */
     case NODE_UNION_DECL: {
         emit(cg, "\ntypedef union {\n");
         cg->indent++;
@@ -2883,7 +2880,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Enum ── */
+    /* -- Enum -- */
     case NODE_ENUM_DECL: {
         emit(cg, "\ntypedef enum {\n");
         cg->indent++;
@@ -2904,14 +2901,14 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Namespace ── */
+    /* -- Namespace -- */
     case NODE_NAMESPACE: {
         emit(cg, "/* namespace %s */\n", n->sval ? n->sval : "");
         for (int i = 0; i < n->children.count; i++) gen_node(cg, n->children.items[i]);
         return;
     }
 
-    /* ── Async ── */
+    /* -- Async -- */
     case NODE_AWAIT:
         iemit(cg, "/* await */ ");
         if (n->children.count > 0) gen_node(cg, n->children.items[0]);
@@ -2923,13 +2920,13 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         if (arg && arg->kind != NODE_IDENT && arg->kind != NODE_FUNC_CALL &&
             arg->kind != NODE_FUNC_DECL) {
             lu_warn(n->line,
-                "Spawn/ expects a function name, not a %s — "
+                "Spawn/ expects a function name, not a %s - "
                 "use Spawn/my_function", arg->kind == NODE_LITERAL_INT ? "number" : "value");
             g_parse_error_count++;
             return;
         }
         /* Cast to void(*)(void) to match lu_spawn's signature. This is
-           safe because lu_spawn calls fn() with no arguments — the
+           safe because lu_spawn calls fn() with no arguments - the
            callee's extra parameters are simply ignored on x86-64. */
         iemit(cg, "lu_spawn((void(*)(void))(");
         gen_expr(cg, arg);
@@ -2937,7 +2934,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Channels ── */
+    /* -- Channels -- */
     case NODE_CHAN_DECL:
         cg_sym_add(cg, n->sval ? n->sval : "_ch", "ptr", true);
         iemit(cg, "lu_chan_t *%s = lu_chan_new();\n", n->sval ? n->sval : "_ch");
@@ -2955,7 +2952,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ";\n");
         return;
 
-    /* ── Events ── */
+    /* -- Events -- */
     case NODE_EVENT:
         iemit(cg, "lu_event_t *ev_%s = lu_event_new(\"%s\");\n",
               n->sval ? n->sval : "ev", n->sval ? n->sval : "ev");
@@ -2966,12 +2963,12 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ");\n");
         return;
     case NODE_ON: {
-        /* On/name callback — callback must be a function name (identifier),
+        /* On/name callback - callback must be a function name (identifier),
            not a string literal. Reject string literals with a clear error. */
         ASTNode *cb = n->children.count > 0 ? n->children.items[0] : NULL;
         if (cb && cb->kind == NODE_LITERAL_STR) {
             lu_warn(n->line,
-                "On/%s: callback must be a function name, not a string — "
+                "On/%s: callback must be a function name, not a string - "
                 "use On/%s my_handler (without quotes)", n->sval, n->sval);
             g_parse_error_count++;
             return;
@@ -2994,7 +2991,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         iemit(cg, "}\n");
         return;
 
-    /* ── Log ── */
+    /* -- Log -- */
     case NODE_LOG: {
         const char *lvl = n->sval ? n->sval : "info";
         if (n->children.count == 0) {
@@ -3022,7 +3019,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── Assert ── */
+    /* -- Assert -- */
     case NODE_ASSERT:
         iemit(cg, "lu_assert(");
         gen_expr(cg, n->children.count > 0 ? n->children.items[0] : NULL);
@@ -3032,7 +3029,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         emit(cg, ", %d);\n", n->line);
         return;
 
-    /* ── asm / raw → inline assembly ── */
+    /* -- asm / raw → inline assembly -- */
     case NODE_ASM_STMT: {
         if (n->op && !strcmp(n->op, "raw")) {
             /* raw { 0x48, 0x31, 0xc0 } → __asm__(".byte 0x48, 0x31, 0xc0").
@@ -3093,7 +3090,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── match/case → lowered to if/else if chain ── */
+    /* -- match/case → lowered to if/else if chain -- */
     case NODE_MATCH: {
         /* children[0] = matched expression, children[1..] = cases.
            Each case is NODE_PROGRAM with annot="case" or "default":
@@ -3148,7 +3145,7 @@ static void gen_node(Codegen *cg, ASTNode *n) {
         return;
     }
 
-    /* ── C++-inspired class lowering ── */
+    /* -- C++-inspired class lowering -- */
     case NODE_CLASS_DECL:
     case NODE_INTERFACE_DECL:
     case NODE_IMPL_DECL:
@@ -3174,16 +3171,16 @@ static void gen_node(Codegen *cg, ASTNode *n) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    RUNTIME HEADER (preamble)
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void emit_runtime(Codegen *cg) {
     /* Use fputs (not emit/vfprintf) so that % in the runtime source is preserved literally */
     fputs(
 "/* ============================================================\n"
-"   Lu Runtime — generated by luc (Lu Compiler)\n"
+"   Lu Runtime - generated by luc (Lu Compiler)\n"
 "   ============================================================ */\n"
-"/* Suppress unused-function warnings — the runtime includes many helpers\n"
+"/* Suppress unused-function warnings - the runtime includes many helpers\n"
 "   that may not be used by every program. */\n"
 "#pragma GCC diagnostic push\n"
 "#pragma GCC diagnostic ignored \"-Wunused-function\"\n"
@@ -3206,7 +3203,7 @@ static void emit_runtime(Codegen *cg) {
 "int   __luc_argc = 0;\n"
 "char **__luc_argv = NULL;\n"
 "\n"
-"/* ── Lu types ── */\n"
+"/* -- Lu types -- */\n"
 "typedef struct { uint8_t a, b, c, d; uint16_t port; } lu_ip_t;\n"
 "typedef struct { int *vals; int len; }                  lu_cor_t;\n"
 "typedef struct { char *data; int len; }                 lu_msg_t;\n"
@@ -3214,14 +3211,14 @@ static void emit_runtime(Codegen *cg) {
 "typedef struct { void **buf; int head, tail, cap; }     lu_chan_t;\n"
 "typedef struct { char name[64]; void(*cb)(void*); }    lu_event_t;\n"
 "\n"
-"/* ── Runtime error codes ── */\n"
+"/* -- Runtime error codes -- */\n"
 "#define ERR_COR  1\n"
 "#define ERR_IP   2\n"
 "#define ERR_MEM  3\n"
 "#define ERR_MSG  4\n"
 "#define ERR_AUTH 5\n"
 "\n"
-"/* ── Runtime functions ── */\n"
+"/* -- Runtime functions -- */\n"
 "typedef struct lu_exc_ctx { jmp_buf env; struct lu_exc_ctx *prev; } lu_exc_ctx_t;\n"
 "static lu_exc_ctx_t *__lu_exc_stack = NULL;\n"
 "static int __lu_exc_code = 0;\n"
@@ -3287,7 +3284,7 @@ static void emit_runtime(Codegen *cg) {
 "    printf(\"%s\\n\", v ? (const char*)v : \"\");\n"
 "}\n"
 "/* Programs with asm/raw blocks emit globals as `static volatile T`, so a\n"
-"   string global has type `volatile char*` — a distinct type to _Generic. */\n"
+"   string global has type `volatile char*` - a distinct type to _Generic. */\n"
 "static void lu_print_strv(volatile char *v)      { lu_print_str((const char*)v); }\n"
 "static void lu_print_bytesv(volatile uint8_t *v) { lu_print_bytes((const uint8_t*)v); }\n"
 "#define lu_print(x) _Generic((x), \\\n"
@@ -3366,7 +3363,7 @@ static void emit_runtime(Codegen *cg) {
 "    fprintf(stderr, \"[Lu WATCH] %s changed\\n\", var);\n"
 "}\n"
 "\n"
-"/* ── Standard library: math ── */\n"
+"/* -- Standard library: math -- */\n"
 "#include <math.h>\n"
 "/* Math functions (sqrt, sin, cos, tan, floor, ceil, round, pow) come from math.h.\n"
 "   User code calls them directly: sqrt(x), sin(x), etc. */\n"
@@ -3375,7 +3372,7 @@ static void emit_runtime(Codegen *cg) {
 "static int64_t lu_abs_int(int64_t v) { return v < 0 ? -v : v; }\n"
 "static double lu_abs_float(double v) { return v < 0 ? -v : v; }\n"
 "\n"
-"/* ── Standard library: string ── */\n"
+"/* -- Standard library: string -- */\n"
 "static int lu_str_len(const char *s) { return s ? (int)strlen(s) : 0; }\n"
 "static char *lu_str_upper(const char *s) {\n"
 "    if (!s) return lu_str_concat(\"\", \"\");\n"
@@ -3417,7 +3414,7 @@ static void emit_runtime(Codegen *cg) {
 "    return out;\n"
 "}\n"
 "\n"
-"/* ── Standard library: range() ── */\n"
+"/* -- Standard library: range() -- */\n"
 "/* range(n) returns a pointer to a static array [0, 1, ..., n-1].\n"
 "   For `for x in range(n)` to work, we need a persistent array. */\n"
 "static int *lu_range(int n) {\n"
@@ -3427,10 +3424,10 @@ static void emit_runtime(Codegen *cg) {
 "    for (int i = 0; i < n; i++) arr[i] = i;\n"
 "    return arr;\n"
 "}\n"
-"/* range_len(n) returns the length of a range — used by for-each codegen. */\n"
+"/* range_len(n) returns the length of a range - used by for-each codegen. */\n"
 "static int lu_range_len(int n) { return n < 0 ? 0 : n; }\n"
 "\n"
-"/* ── Standard library: io ── */\n"
+"/* -- Standard library: io -- */\n"
 "static char *lu_read_file(const char *path) {\n"
 "    FILE *f = fopen(path, \"rb\");\n"
 "    if (!f) return lu_str_concat(\"\", \"\");\n"
@@ -3465,13 +3462,13 @@ static void emit_runtime(Codegen *cg) {
 "\n"
 , cg->out);
 
-/* Vector<T> built-in — по одному экземпляру на каждый реально
+/* Vector<T> built-in - по одному экземпляру на каждый реально
    использованный тип элемента (см. cg_collect_vector_elems). */
 for (int i = 0; i < cg->vector_elem_count; i++)
     emit_vector_runtime_for(cg, cg->vector_elems[i], lu2c(cg->vector_elems[i]));
 
 fputs(
-"/* ── Smart pointers: Unique<T> and Shared<T> ── */\n"
+"/* -- Smart pointers: Unique<T> and Shared<T> -- */\n"
 "/* Unique<T> is a pointer that is automatically freed when it goes out of scope.\n"
 "   Usage: Unique<int> p = new int(42)\n"
 "   The cleanup attribute ensures free() is called at scope exit. */\n"
@@ -3486,7 +3483,7 @@ fputs(
 "}\n"
 "/* Helper to wrap free() for defer. */\n"
 "static void _lu_defer_free(void *p) { if (p) free(p); }\n"
-"/* Slice type: { void* ptr; int len; } — used for arr[start:end].\n"
+"/* Slice type: { void* ptr; int len; } - used for arr[start:end].\n"
 "   The ptr is void* so the same slice type works for any element type. */\n"
 "typedef struct { void* ptr; int len; } lu_slice_t;\n"
 "/* Shared<T> is a reference-counted pointer. */\n"
@@ -3519,7 +3516,7 @@ fputs(
 "#define shared_new(T, val) lu_shared_new(({ T *_t = (T*)malloc(sizeof(T)); *_t = (val); _t; }))\n"
 "#define shared_get(sp) ((sp).ptr)\n"
 "\n"
-"/* ── cor/ verification ── */\n"
+"/* -- cor/ verification -- */\n"
 "static bool lu_cor_verify(lu_cor_t a, lu_cor_t b) {\n"
 "    if (a.len != b.len) return false;\n"
 "    for (int i = 0; i < a.len; i++)\n"
@@ -3527,7 +3524,7 @@ fputs(
 "    return true;\n"
 "}\n"
 "\n"
-"/* ── IP helpers ── */\n"
+"/* -- IP helpers -- */\n"
 "static bool lu_ip_eq(lu_ip_t a, lu_ip_t b) {\n"
 "    return a.a==b.a && a.b==b.b && a.c==b.c && a.d==b.d && a.port==b.port;\n"
 "}\n"
@@ -3535,7 +3532,7 @@ fputs(
 "    printf(\"%d.%d.%d.%d:%d\", ip.a, ip.b, ip.c, ip.d, ip.port);\n"
 "}\n"
 "\n"
-"/* ── User helpers ── */\n"
+"/* -- User helpers -- */\n"
 "static void lu_user_set_name(lu_user_t *u, const char *name) {\n"
 "    if (u && name) strncpy(u->name, name, 63);\n"
 "}\n"
@@ -3547,7 +3544,7 @@ fputs(
 "           u.nic, u.name, u.ip.a, u.ip.b, u.ip.c, u.ip.d, u.ip.port);\n"
 "}\n"
 "\n"
-"/* ── Chan grow ── */\n"
+"/* -- Chan grow -- */\n"
 "static void lu_chan_grow(lu_chan_t *c) {\n"
 "    int newcap = c->cap * 2;\n"
 "    void **grown = realloc(c->buf, sizeof(void*) * newcap);\n"
@@ -3567,7 +3564,7 @@ fputs(
 
 fputs(
 "\n"
-"/* End of runtime — restore diagnostic state. */\n"
+"/* End of runtime - restore diagnostic state. */\n"
 "#pragma GCC diagnostic pop\n"
 , cg->out);
 }
@@ -3580,9 +3577,9 @@ static bool ast_contains_asm(ASTNode *n) {
     return false;
 }
 
-/* ── Vector<T>: сбор типов элементов и мономорфный рантайм ──
+/* -- Vector<T>: сбор типов элементов и мономорфный рантайм --
    Тип Vector<str> в C превращается в lu_vector_str, но исторически
-   рантайм определял только int-версию — любой другой элемент давал
+   рантайм определял только int-версию - любой другой элемент давал
    невалидный C. Теперь для каждого реально использованного T эмитится
    своя версия (структура + init/push/get/set/len/pop/free). */
 
@@ -3622,7 +3619,7 @@ static void emit_vector_runtime_for(Codegen *cg, const char *elem, const char *c
     char name[64];
     snprintf(name, sizeof(name), "lu_vector_%s", elem);
 
-    emit(cg, "/* ── Vector<%s> built-in ── */\n", elem);
+    emit(cg, "/* -- Vector<%s> built-in -- */\n", elem);
     emit(cg, "typedef struct { %s *data; int len; int cap; } %s;\n", ct, name);
     emit(cg, "static void %s_init(%s *v) { v->data = NULL; v->len = 0; v->cap = 0; }\n", name, name);
     emit(cg, "static void %s_push(%s *v, %s val) {\n", name, name, ct);
@@ -3651,9 +3648,9 @@ static void emit_vector_runtime_for(Codegen *cg, const char *elem, const char *c
     emit(cg, "\n");
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Collect Opt/ and @annotations before codegen
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void collect_meta(Codegen *cg, ASTNode *root) {
     for (int i = 0; i < root->children.count; i++) {
         ASTNode *n = root->children.items[i];
@@ -3668,18 +3665,18 @@ static void collect_meta(Codegen *cg, ASTNode *root) {
     }
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Collect function/method return types so `auto x = f()`
    can infer the correct C type during codegen.
    The codegen symbol table (cg->syms) normally only holds
-   variables — this pre-pass adds function entries so that
+   variables - this pre-pass adds function entries so that
    infer_c_type() can look up return types.
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void collect_functions(Codegen *cg, ASTNode *node) {
     if (!node) return;
     if ((node->kind == NODE_FUNC_DECL || node->kind == NODE_ASYNC_FUNC) && node->sval) {
         cg_sym_add(cg, node->sval, node->type_name ? node->type_name : "void", false);
-        /* v4.0: реестр узлов для arity-проверок (лямбды не вызываются по имени) */
+        /* реестр узлов для arity-проверок (лямбды не вызываются по имени) */
         if (!(node->annot && !strcmp(node->annot, "lambda")) &&
             cg->fn_node_count < 512) {
             bool dup = false;
@@ -3777,9 +3774,9 @@ static void emit_lambdas(Codegen *cg, ASTNode *node) {
         emit_lambdas(cg, node->children.items[i]);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    Pre-pass: build BlockRegistry from all #q blocks
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 static void collect_blocks(Codegen *cg, ASTNode *node) {
     if (!node) return;
     if (node->kind == NODE_BLOCK) {
@@ -3806,9 +3803,9 @@ static void collect_blocks(Codegen *cg, ASTNode *node) {
         collect_blocks(cg, node->children.items[i]);
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    ENTRY POINT
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
     Codegen cg = {0};
     cg.out        = out;
@@ -3827,10 +3824,10 @@ void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
         }
     }
 
-    /* ── Pre-pass: collect function/method return types (for `auto x = f()`) ── */
+    /* -- Pre-pass: collect function/method return types (for `auto x = f()`) -- */
     collect_functions(&cg, root);
 
-    /* ── Pre-pass: build block registry (needed for Lin references) ── */
+    /* -- Pre-pass: build block registry (needed for Lin references) -- */
     collect_blocks(&cg, root);
 
     /* emit only real C header imports before the runtime.
@@ -3851,7 +3848,7 @@ void codegen_run(ASTNode *root, FILE *out, int opt_level, bool debug) {
         if (ast_contains_asm(root->children.items[i]))
             { cg.has_asm = true; break; }
 
-    /* Pre-pass: какие Vector<T> используются — рантайм эмитится по типам */
+    /* Pre-pass: какие Vector<T> используются - рантайм эмитится по типам */
     cg_collect_vector_elems(&cg, root);
 
     /* emit runtime */

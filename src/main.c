@@ -26,7 +26,7 @@ static void usage(const char *prog) {
         "  -s           Print compilation statistics\n"
         "  -h           Show this help\n\n"
         "The native backend writes a freestanding Linux x86-64 executable that\n"
-        "talks to the kernel directly — no gcc, no assembler, no linker.\n"
+        "talks to the kernel directly - no gcc, no assembler, no linker.\n"
         "Tensor builtins need the C backend (-c).\n"
         "Passing -o with a .c suffix selects the C backend.\n\n"
         "Run mode:\n"
@@ -69,9 +69,9 @@ static char *derive_outpath(const char *src) {
     return out;
 }
 
-/* ─────────────────────────────────────────────
+/* ---------------------------------------------
    "make" mode helpers
-   ───────────────────────────────────────────── */
+   --------------------------------------------- */
 
 /* Pick a fresh writable path for a throw-away binary. mkstemp() is POSIX-2008
    and stays hidden under -std=c11, so reserve the name with open(O_EXCL). */
@@ -179,7 +179,7 @@ int main(int argc, char **argv) {
     if (run_after) {
         if (backend == BACKEND_C) {
             fprintf(stderr,
-                "[luc] 'make' runs the native backend — it cannot be combined with -c\n");
+                "[luc] 'make' runs the native backend - it cannot be combined with -c\n");
             return 1;
         }
         backend = BACKEND_NATIVE;
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* ── Read source ── */
+    /* -- Read source -- */
     char *src = read_file(srcpath);
 
     /* Every input goes through the public Lu front-end. The shared parser
@@ -211,7 +211,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[luc] compiling '%s'  (Lu, O%d%s)\n",
             srcpath, opt_lvl, debug ? " debug" : "");
 
-    /* ── Lex ── */
+    /* -- Lex -- */
     extern const char *g_lu_src;   /* сырой текст для asm-блоков (parser.c) */
     g_lu_src = src;
     Lexer *lexer = lexer_new(src);
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* ── Parse ── */
+    /* -- Parse -- */
     ASTNode *root = parse(tokens, tok_count);
     tokens_free(tokens, tok_count);
     if (stats)
@@ -246,16 +246,16 @@ int main(int argc, char **argv) {
         return g_parse_error_count > 0 ? 1 : 0;
     }
 
-    /* If there were parse errors, don't write invalid C — fail fast. */
+    /* If there were parse errors, don't write invalid C - fail fast. */
     if (g_parse_error_count > 0) {
-        fprintf(stderr, "[luc] %d parse error(s) — aborting (no output written)\n",
+        fprintf(stderr, "[luc] %d parse error(s) - aborting (no output written)\n",
                 g_parse_error_count);
         ast_free(root);
         free(src);
         return 1;
     }
 
-    /* ── Determine output file and backend ── */
+    /* -- Determine output file and backend -- */
     char *auto_out = NULL;
     bool  temp_bin = false;   /* 'make' mode: throw-away binary in $TMPDIR */
     if (run_after && !outfile) {
@@ -294,7 +294,7 @@ int main(int argc, char **argv) {
                     ? BACKEND_C : BACKEND_NATIVE;
     }
 
-    /* ── Semantic analysis (C backend only) ── */
+    /* -- Semantic analysis (C backend only) -- */
     if (backend == BACKEND_C) {
         SymTable syms = {0};
         semantic_check(root, &syms);
@@ -302,9 +302,9 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[luc] semantic check OK (%d symbols)\n", syms.count);
 
         /* If semantic analysis found errors (undeclared identifiers etc.),
-           the generated C won't compile — fail fast. */
+           the generated C won't compile - fail fast. */
         if (g_parse_error_count > 0) {
-            fprintf(stderr, "[luc] %d error(s) during semantic analysis — aborting\n",
+            fprintf(stderr, "[luc] %d error(s) during semantic analysis - aborting\n",
                     g_parse_error_count);
             ast_free(root);
             free(src);
@@ -357,7 +357,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* ── C code generation ── */
+    /* -- C code generation -- */
     FILE *out = fopen(outfile, "w");
     if (!out) {
         perror(outfile);
@@ -382,9 +382,9 @@ int main(int argc, char **argv) {
     }
 
     /* If codegen found errors (e.g. On/ with string, Spawn/ with int),
-       the output file may be invalid — return error. */
+       the output file may be invalid - return error. */
     if (g_parse_error_count > 0) {
-        fprintf(stderr, "[luc] %d error(s) during code generation — output may be invalid\n",
+        fprintf(stderr, "[luc] %d error(s) during code generation - output may be invalid\n",
                 g_parse_error_count);
         free(auto_out);
         return 1;

@@ -14,7 +14,7 @@ all edge cases or all possible programs in that area.
 | Functions and return coverage | `09_fn`, `10_main`, `17_flow`, `bad/23,30,31,32,33,40` |
 | Control flow | `15_match`, `16_loops`, `17_flow`, `tests/native/logic.lu`, `loops.lu` |
 | Include resolution and include-once | `12_incl`, `14_include_diamond`, `tests/include_test.sh` |
-| Streams and contextual `in` | `11_input`, `13_uios`, `23_in_contexts`, `bad/41–44` with recorded stdin/stdout |
+| Streams and contextual `in` | `11_input`, `13_uios`, `23_in_contexts`, `bad/41-44` with recorded stdin/stdout |
 | Pack | `05_pack`, `06_pack_small`, `bad/15_pack_field` |
 | Backend gating and sole public syntax | `tests/cli_test.sh`, `bad/35_asm`, `36_c_header`, `37_import` |
 | Native arithmetic boundary cases | `tests/native/divmod.lu` and recorded stdout, independently calculated with truncating integer division |
