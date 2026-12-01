@@ -1,17 +1,4 @@
-
-incl <Uios>
-
-
-fn main() int {
-var bytex: int = 0
-out << "Введите число: " << endl
-in >> bytex
-if bytex <= 0 {
-ret 1
-}
-var buf: ptr/byte = Alloc(bytex)
-
-out << "Размер буфера " << bytex << endl
-
-ret 0
-}
+Lu/Language
+#q1 
+print("Hello");
+#q1:end
