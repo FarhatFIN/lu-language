@@ -1,9 +1,9 @@
 #include "lu.h"
 #include <stdarg.h>
 
-/* Global error counter - incremented by lu_error and by expect() in the
-   parser when it recovers from a syntax error. main() checks this and
-   returns exit code 1 if > 0, so CI/scripts can detect failures. */
+ 
+ 
+ 
 int g_parse_error_count = 0;
 
 char *lu_strdup(const char *s) {
@@ -170,9 +170,9 @@ void ast_print(ASTNode *node, int depth) {
         ast_print(node->children.items[i], depth + 1);
 }
 
-/* ---------------------------------------------
-   Block Registry helpers
-   --------------------------------------------- */
+ 
+ 
+ 
 BlockInfo *breg_find(BlockRegistry *br, int block_n) {
     for (int i = 0; i < br->count; i++)
         if (br->entries[i].block_n == block_n) return &br->entries[i];

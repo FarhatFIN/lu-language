@@ -1,16 +1,16 @@
 #ifndef LU_TENSOR_H
 #define LU_TENSOR_H
 
-/* Optional, header-only C11 library. Link with -lm for sigmoid and tanh.
- * Tensor is an owning handle to a dense row-major double matrix.
- * Constructors and value-producing operations allocate a new handle.
- * Release each handle once with tensor_free; assignment only aliases it.
- * Invalid shapes, indices, NULL operands, allocation failure and division
- * by zero print a diagnostic and exit(EXIT_FAILURE). tensor_free(NULL) is OK.
- *
- * This is the C backend's library: `luc -c` emits `#include <tensor.h>`
- * verbatim, so build with `cc -std=c11 -Iinclude out.c -lm`.
- */
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,9 +26,9 @@ static inline void lu_tensor_fail(const char *message) {
     exit(EXIT_FAILURE);
 }
 
-/* Diagnostics name the shapes involved: with an owning handle the mistake is
-   almost always a shape or an index, and "shape mismatch" alone does not say
-   which operand was wrong. */
+ 
+ 
+ 
 static inline void lu_tensor_fail_shapes(const char *what, Tensor a, Tensor b) {
     char message[160];
     snprintf(message, sizeof message, "%s: shape mismatch [%d,%d] vs [%d,%d]",
@@ -112,8 +112,8 @@ static inline Tensor tensor_eye(int size) {
     return t;
 }
 
-/* Deep copy: assignment aliases the handle, so duplicating a tensor needs
-   an explicit call. */
+ 
+ 
 static inline Tensor tensor_copy(Tensor a) {
     size_t count = lu_tensor_count(a);
     Tensor result = tensor_zeros(a->rows, a->cols);
@@ -178,10 +178,10 @@ static inline Tensor tensor_scale(Tensor a, double scalar) {
     return result;
 }
 
-/* i-k-j loop order: the inner loop walks a contiguous row of `b` and writes
-   a contiguous row of the result, so both operands are read sequentially.
-   `restrict` on the result is valid because it is freshly allocated and
-   cannot alias the inputs; the inputs may alias each other. */
+ 
+ 
+ 
+ 
 static inline Tensor tensor_matmul(Tensor a, Tensor b) {
     (void)lu_tensor_count(a);
     (void)lu_tensor_count(b);
@@ -208,7 +208,7 @@ static inline Tensor tensor_matmul(Tensor a, Tensor b) {
     return result;
 }
 
-/* Matrix times column vector: [rows,inner] x [inner,1] -> [rows,1]. */
+ 
 static inline Tensor tensor_matvec(Tensor a, Tensor v) {
     (void)lu_tensor_count(a);
     (void)lu_tensor_count(v);
@@ -271,8 +271,8 @@ static inline Tensor tensor_tanh(Tensor a) {
     return result;
 }
 
-/* Clamp every element into [low, high]; a reversed range is a bug, not an
-   empty result. */
+ 
+ 
 static inline Tensor tensor_clip(Tensor a, double low, double high) {
     size_t count = lu_tensor_count(a);
     if (!(low <= high)) lu_tensor_fail("clip needs low <= high");
@@ -286,7 +286,7 @@ static inline Tensor tensor_clip(Tensor a, double low, double high) {
     return result;
 }
 
-/* Scalar product of two equally shaped tensors. */
+ 
 static inline double tensor_dot(Tensor a, Tensor b) {
     size_t count = lu_tensor_count(b);
     if (count != lu_tensor_count(a) || a->rows != b->rows || a->cols != b->cols)
@@ -319,7 +319,7 @@ static inline double tensor_min(Tensor t) {
     return result;
 }
 
-/* Flat index (row-major) of the first maximum. */
+ 
 static inline int tensor_argmax(Tensor t) {
     size_t count = lu_tensor_count(t);
     size_t best = 0;
@@ -354,4 +354,4 @@ static inline void tensor_print(Tensor t) {
     }
 }
 
-#endif /* LU_TENSOR_H */
+#endif  

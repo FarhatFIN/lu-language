@@ -58,7 +58,7 @@ bool has_tensor_import(const ASTNode *root) {
     return false;
 }
 
-/* Match a type token, including inside Vector<Tensor>, ?Tensor and fn types. */
+ 
 static bool contains_tensor_type(const char *text) {
     for (const char *p = text; p && *p; p++) {
         if ((p == text || (!isalnum((unsigned char)p[-1]) && p[-1] != '_')) &&
@@ -86,7 +86,7 @@ static void check_library_node(ASTNode *node, bool enabled, int depth) {
     if (!enabled && (type_use || api_use))
         lu_error(node->line, "tensor support requires #include <tensor.h>");
 
-    /* Runtime internals are not an alternate way to enable the library. */
+     
     if ((node->kind == NODE_FUNC_CALL || node->kind == NODE_IDENT) &&
         node->sval && !strncmp(node->sval, "lu_tensor_", 10))
         lu_error(node->line, "private tensor API '%s'; use tensor.h public functions", node->sval);

@@ -1,17 +1,10 @@
 #include "lu.h"
 
-/* ---------------------------------------------
-   Forward declarations
-   --------------------------------------------- */
-static char *consume_type(Parser *p);  /* defined after parse_primary */
 
-/* ---------------------------------------------
-   Parser helpers
-   --------------------------------------------- */
+static char *consume_type(Parser *p);   
+
+
 static Token *cur(Parser *p) {
-    /* Bounds check: if pos went past the end (shouldn't happen normally
-       because consume() clamps, but error recovery can overshoot), return
-       the EOF token. */
     if (p->pos >= p->count) return &p->tokens[p->count - 1];
     return &p->tokens[p->pos];
 }
@@ -35,8 +28,7 @@ static void skip_newlines(Parser *p) {
 }
 static Token *expect(Parser *p, TokenType t, const char *ctx) {
     if (!check(p, t)) {
-        /* Error recovery: warn instead of exit, and try to continue.
-           But increment the error counter so main() returns exit code 1. */
+
         g_parse_error_count++;
         lu_warn(cur(p)->line, "expected %s near '%s' in %s (skipping)",
                  token_type_name(t), cur(p)->value ? cur(p)->value : "?", ctx);
@@ -44,12 +36,10 @@ static Token *expect(Parser *p, TokenType t, const char *ctx) {
     }
     return consume(p);
 }
-/* consume a single newline if present */
+ 
 static void opt_newline(Parser *p) { if (check(p, TOK_NEWLINE)) consume(p); }
 
-/* ---------------------------------------------
-   Forward declarations
-   --------------------------------------------- */
+
 static ASTNode *parse_statement(Parser *p);
 static ASTNode *parse_expr(Parser *p);
 static ASTNode *parse_block_body(Parser *p);
@@ -58,15 +48,13 @@ static ASTNode *parse_postfix(Parser *p);
 static char *consume_type(Parser *p);
 static void parse_fn_param_types(Parser *p, char *buf, size_t cap);
 
-/* Temporary list for collecting lambda parameters during parsing. */
+ 
 static NodeList n_lambda_params = {0};
 
-/* Сырой текст компилируемого файла - нужен asm-блоку, чтобы сохранить
-   точный текст инструкций (лексер рвёт $2, %rax на отдельные токены).
-   Устанавливается в main.c до parse(). */
+
 const char *g_lu_src = NULL;
 
-/* Вырезать сырой текст asm-блока: строки sl..el, колонки sc..ec. */
+ 
 static char *asm_extract_raw(int sl, int sc, int el, int ec) {
     if (!g_lu_src) return NULL;
     static char buf[8192];
@@ -103,15 +91,7 @@ static char *asm_extract_raw(int sl, int sc, int el, int ec) {
     return lu_strdup(buf);
 }
 
-/* ---------------------------------------------
-   F-string v2: parse the content of f"..." into a NODE_FSTRING
-   with children = list of parts.
-   Each part is an ASTNode with:
-     - annot = "lit"  → sval is the literal text
-     - annot = "expr" → children[0] is the parsed expression AST
-   The expression inside {} is parsed by creating a temporary
-   Lexer + Parser on the substring and calling parse_expr.
-   --------------------------------------------- */
+
 static ASTNode *parse_fstring(const char *content, int line) {
     ASTNode *fnode = node_new(NODE_FSTRING, line);
 
@@ -121,7 +101,7 @@ static ASTNode *parse_fstring(const char *content, int line) {
     int litlen = 0;
 
     while (i < len) {
-        /* {{ и }} - экранированные скобки (Python-семантика) */
+         
         if (content[i] == '{' && i + 1 < len && content[i + 1] == '{') {
             litbuf[litlen++] = '{'; i += 2;
             if (litlen >= (int)sizeof(litbuf) - 1) {
@@ -147,7 +127,7 @@ static ASTNode *parse_fstring(const char *content, int line) {
             continue;
         }
         if (content[i] == '{') {
-            /* flush literal part if any */
+             
             if (litlen > 0) {
                 litbuf[litlen] = '\0';
                 ASTNode *part = node_new(NODE_LITERAL_STR, line);
@@ -156,7 +136,7 @@ static ASTNode *parse_fstring(const char *content, int line) {
                 node_list_add(&fnode->children, part);
                 litlen = 0;
             }
-            /* find matching } */
+             
             int j = i + 1;
             int depth = 1;
             while (j < len && depth > 0) {
@@ -166,11 +146,11 @@ static ASTNode *parse_fstring(const char *content, int line) {
             }
             if (depth == 0) {
                 int elen = j - i - 1;
-                /* extract the expression substring */
+                 
                 char *expr_str = (char*)malloc(elen + 1);
                 memcpy(expr_str, content + i + 1, elen);
                 expr_str[elen] = '\0';
-                /* parse the expression using a temporary lexer+parser */
+                 
                 Lexer *lex = lexer_new(expr_str);
                 int tok_count = 0;
                 Token *toks = lexer_tokenize(lex, &tok_count);
@@ -179,18 +159,18 @@ static ASTNode *parse_fstring(const char *content, int line) {
                 tokens_free(toks, tok_count);
                 lexer_free(lex);
                 free(expr_str);
-                /* wrap in a part node */
+                 
                 ASTNode *part = node_new(NODE_LITERAL_STR, line);
                 part->annot = lu_strdup("expr");
                 if (expr_ast) node_list_add(&part->children, expr_ast);
                 node_list_add(&fnode->children, part);
                 i = j + 1;
             } else {
-                /* no closing } - treat { as literal */
+                 
                 litbuf[litlen++] = content[i++];
             }
         } else if (content[i] == '}') {
-            /* stray } - treat as literal */
+             
             litbuf[litlen++] = content[i++];
             if (litlen >= (int)sizeof(litbuf) - 1) {
                 litbuf[litlen] = '\0';
@@ -212,7 +192,7 @@ static ASTNode *parse_fstring(const char *content, int line) {
             }
         }
     }
-    /* flush trailing literal */
+     
     if (litlen > 0) {
         litbuf[litlen] = '\0';
         ASTNode *part = node_new(NODE_LITERAL_STR, line);
@@ -223,15 +203,13 @@ static ASTNode *parse_fstring(const char *content, int line) {
     return fnode;
 }
 
-/* ---------------------------------------------
-   Expression parser (recursive descent)
-   --------------------------------------------- */
+
 static ASTNode *parse_primary(Parser *p) {
     skip_newlines(p);
     Token *t = cur(p);
     int line = t->line;
 
-    /* Literals */
+     
     if (t->type == TOK_INT_LIT) {
         ASTNode *n = node_new(NODE_LITERAL_INT, line);
         const char *v = t->value ? t->value : "0";
@@ -240,7 +218,7 @@ static ASTNode *parse_primary(Parser *p) {
         else if (v[0] == '0' && (v[1] == 'o' || v[1] == 'O'))
             n->ival = strtoll(v + 2, NULL, 8);
         else
-            n->ival = strtoll(v, NULL, 0); /* decimal and 0x hex */
+            n->ival = strtoll(v, NULL, 0);  
         consume(p); return n;
     }
     if (t->type == TOK_FLOAT_LIT) {
@@ -249,9 +227,9 @@ static ASTNode *parse_primary(Parser *p) {
     }
     if (t->type == TOK_STR_LIT) {
         const char *v = t->value ? t->value : "";
-        /* Check for f-string marker: starts with "$f" */
+         
         if (v[0] == '$' && v[1] == 'f') {
-            /* Parse the f-string into parts (literals + expressions) */
+             
             ASTNode *n = parse_fstring(v + 2, line);
             consume(p);
             return n;
@@ -264,7 +242,7 @@ static ASTNode *parse_primary(Parser *p) {
         n->bval = !strcmp(t->value, "true"); consume(p); return n;
     }
 
-    /* Python-стиль литералы: True / False / None */
+     
     if (t->type == TOK_IDENT && t->value &&
         (!strcmp(t->value, "True") || !strcmp(t->value, "False"))) {
         ASTNode *n = node_new(NODE_LITERAL_BOOL, line);
@@ -274,31 +252,31 @@ static ASTNode *parse_primary(Parser *p) {
     if (t->type == TOK_IDENT && t->value && !strcmp(t->value, "None")) {
         ASTNode *n = node_new(NODE_LITERAL_INT, line);
         n->ival = 0;
-        n->sval = lu_strdup("null");   /* тот же маркер, что у null */
+        n->sval = lu_strdup("null");    
         consume(p); return n;
     }
 
-    /* null literal - for optionals (?T) and pointers */
+     
     if (t->type == TOK_IDENT && !strcmp(t->value, "null")) {
         ASTNode *n = node_new(NODE_LITERAL_INT, line);
         n->ival = 0;
-        n->sval = lu_strdup("null");  /* mark as null for codegen */
+        n->sval = lu_strdup("null");   
         consume(p);
         return n;
     }
 
-    /* Grouped expression OR type cast (type)expr.
-       If the next token after ( is a type keyword and the one after that
-       is ), it's a cast: (int)x, (float)x, (byte)x, (str)x, etc. */
+     
+ 
+ 
     if (t->type == TOK_LPAREN) {
-        /* Peek: ( type ) ... */
+         
         if (is_type_tok(peek_tok(p, 1)->type) && peek_tok(p, 2)->type == TOK_RPAREN) {
-            consume(p); /* ( */
+            consume(p);  
             char *tname = consume_type(p);
-            match(p, TOK_RPAREN); /* ) */
-            /* The operand - parse as a unary (so (int)x works on a single
-               identifier, deref, etc.). We use parse_postfix to allow
-               (int)x.field and (int)*p. */
+            match(p, TOK_RPAREN);  
+             
+ 
+ 
             ASTNode *operand = parse_postfix(p);
             ASTNode *n = node_new(NODE_EXPR_UNOP, line);
             char op_buf[128];
@@ -314,12 +292,12 @@ static ASTNode *parse_primary(Parser *p) {
         return e;
     }
 
-    /* List literal: [1, 2, 3] → lowered to a static C array.
-       We emit it as a NODE_VAR_DECL-like with array marker, but since
-       parse_primary returns an expression, we wrap it in a special node. */
+     
+ 
+ 
     if (t->type == TOK_LBRACKET) {
-        consume(p); /* [ */
-        ASTNode *n = node_new(NODE_EXPR_INDEX, line); /* reuse: list literal */
+        consume(p);  
+        ASTNode *n = node_new(NODE_EXPR_INDEX, line);  
         n->op = lu_strdup("list");
         while (!check(p, TOK_RBRACKET) && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
             node_list_add(&n->children, parse_expr(p));
@@ -329,7 +307,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Unary operators */
+     
     if (t->type == TOK_BANG || t->type == TOK_MINUS || t->type == TOK_TILDE ||
         t->type == TOK_INC || t->type == TOK_DEC) {
         ASTNode *n = node_new(NODE_EXPR_UNOP, line);
@@ -338,7 +316,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* *p - C-style dereference */
+     
     if (t->type == TOK_STAR) {
         consume(p);
         ASTNode *n = node_new(NODE_EXPR_DEREF, line);
@@ -346,7 +324,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* &x - C-style address-of */
+     
     if (t->type == TOK_AMP) {
         consume(p);
         ASTNode *n = node_new(NODE_EXPR_REF, line);
@@ -354,7 +332,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Deref/ */
+     
     if (t->type == TOK_DEREF) {
         consume(p);
         ASTNode *n = node_new(NODE_EXPR_DEREF, line);
@@ -362,7 +340,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Ref/ */
+     
     if (t->type == TOK_REF) {
         consume(p);
         ASTNode *n = node_new(NODE_EXPR_REF, line);
@@ -370,24 +348,24 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Recv/ch as an expression - yields the value received from the channel */
+     
     if (t->type == TOK_CHAN_RECV) {
         consume(p);
         ASTNode *n = node_new(NODE_CHAN_RECV, line);
-        n->sval = lu_strdup(cur(p)->value); consume(p); /* channel name */
+        n->sval = lu_strdup(cur(p)->value); consume(p);  
         return n;
     }
 
-    /* sizeof(type) or sizeof(expr) - low-level size query */
+     
     if (t->type == TOK_IDENT && t->value && !strcmp(t->value, "sizeof") &&
         peek_tok(p, 1)->type == TOK_LPAREN) {
-        consume(p); /* sizeof */
-        consume(p); /* ( */
+        consume(p);  
+        consume(p);  
         ASTNode *n = node_new(NODE_EXPR_UNOP, line);
         n->op = lu_strdup("sizeof");
-        /* Type form: the parenthesised token is a type keyword/identifier
-           and is followed by ')' or a pointer '*' - e.g. sizeof(int),
-           sizeof(Vec2), sizeof(int*). Otherwise treat as an expression. */
+         
+ 
+ 
         if ((is_type_tok(cur(p)->type) || check(p, TOK_QUESTION)) &&
             (peek_tok(p, 1)->type == TOK_RPAREN || peek_tok(p, 1)->type == TOK_STAR)) {
             n->type_name = consume_type(p);
@@ -398,7 +376,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Alloc/ used as expression: Alloc/type:count */
+     
     if (t->type == TOK_ALLOC) {
         consume(p);
         ASTNode *n = node_new(NODE_ALLOC, line);
@@ -408,7 +386,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Call/ inside expression */
+     
     if (t->type == TOK_CALL) {
         consume(p);
         ASTNode *n = node_new(NODE_FUNC_CALL, line);
@@ -422,7 +400,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* new Type(args...) as expression, C++-style heap allocation */
+     
     if (t->type == TOK_IDENT && t->value && !strcmp(t->value, "new")) {
         consume(p);
         ASTNode *n = node_new(NODE_NEW_EXPR, line);
@@ -442,17 +420,17 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Lambda: fn(params) -> ret { body }
-       Generates a static function with a unique name and returns its
-       address. The lambda's AST is stored as annot="lambda" with the
-       body in children, the signature in type_name, and param names
-       as child NODE_VAR_DECL nodes (like a regular function). */
+     
+ 
+ 
+ 
+ 
     if (t->type == TOK_IDENT && t->value && !strcmp(t->value, "fn") &&
         peek_tok(p, 1)->type == TOK_LPAREN) {
-        consume(p); /* eat 'fn' */
-        /* Parse params: (type name, type name, ...). Collect both the
-           type signature (for the function pointer type) and the param
-           names (as NODE_VAR_DECL children, like a regular function). */
+        consume(p);  
+         
+ 
+ 
         char sig_buf[256] = "fn:(";
         match(p, TOK_LPAREN);
         bool first = true;
@@ -461,7 +439,7 @@ static ASTNode *parse_primary(Parser *p) {
             char *ptype = consume_type(p);
             strncat(sig_buf, ptype, sizeof(sig_buf) - strlen(sig_buf) - 1);
             first = false;
-            /* Parse optional param name and store as NODE_VAR_DECL. */
+             
             if (check(p, TOK_IDENT)) {
                 ASTNode *param = node_new(NODE_VAR_DECL, line);
                 param->type_name = lu_strdup(ptype);
@@ -474,7 +452,7 @@ static ASTNode *parse_primary(Parser *p) {
         }
         strncat(sig_buf, ")", sizeof(sig_buf) - strlen(sig_buf) - 1);
         match(p, TOK_RPAREN);
-        /* Return type. */
+         
         if (match(p, TOK_PTR_ACCESS) || match(p, TOK_COLON)) {
             strncat(sig_buf, "->", sizeof(sig_buf) - strlen(sig_buf) - 1);
             char *ret = consume_type(p);
@@ -487,12 +465,12 @@ static ASTNode *parse_primary(Parser *p) {
         n->annot = lu_strdup("lambda");
         n->type_name = lu_strdup(sig_buf);
         n->op = lu_strdup(sig_buf);
-        /* Move the collected params into this lambda's children (before
-           the body, which we'll add next). */
+         
+ 
         for (int i = 0; i < n_lambda_params.count; i++)
             node_list_add(&n->children, n_lambda_params.items[i]);
         n_lambda_params.count = 0;
-        /* Parse the body { } */
+         
         skip_newlines(p);
         if (match(p, TOK_LBRACE)) {
             ASTNode *body = node_new(NODE_PROGRAM, line);
@@ -512,7 +490,7 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* Identifier (possibly with dot/bracket access) */
+     
     if (t->type == TOK_IDENT || t->type == TOK_TYPE_INT || t->type == TOK_TYPE_FLOAT ||
         t->type == TOK_TYPE_STR || t->type == TOK_TYPE_BOOL || t->type == TOK_TYPE_BYTE ||
         t->type == TOK_TYPE_IP || t->type == TOK_TYPE_ID || t->type == TOK_TYPE_MSG ||
@@ -521,12 +499,12 @@ static ASTNode *parse_primary(Parser *p) {
         ASTNode *n = node_new(NODE_IDENT, line);
         n->sval = lu_strdup(t->value); consume(p);
 
-        /* function call: ident(...) */
+         
         if (check(p, TOK_LPAREN)) {
             ASTNode *call = node_new(NODE_FUNC_CALL, line);
             call->sval = lu_strdup(n->sval);
             ast_free(n);
-            consume(p); /* ( */
+            consume(p);  
             while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
                 node_list_add(&call->children, parse_expr(p));
                 match(p, TOK_COMMA);
@@ -535,7 +513,7 @@ static ASTNode *parse_primary(Parser *p) {
             n = call;
         }
 
-        /* field access: n.field or n->field or n[idx] or n[start:end] (slice) */
+         
         while (check(p, TOK_DOT) || check(p, TOK_PTR_ACCESS) || check(p, TOK_LBRACKET)) {
             if (check(p, TOK_DOT) || check(p, TOK_PTR_ACCESS)) {
                 bool ptr = check(p, TOK_PTR_ACCESS);
@@ -545,12 +523,12 @@ static ASTNode *parse_primary(Parser *p) {
                 fa->sval = lu_strdup(cur(p)->value); consume(p);
                 node_list_add(&fa->children, n);
                 n = fa;
-            } else { /* [ index ] or [ start : end ] (slice) */
+            } else {  
                 consume(p);
                 ASTNode *first = parse_expr(p);
                 if (match(p, TOK_COLON)) {
-                    /* Slice: n[start:end] → NODE_EXPR_INDEX with op="slice"
-                       children[0] = n, children[1] = start, children[2] = end */
+                     
+ 
                     ASTNode *end_expr = parse_expr(p);
                     ASTNode *ia = node_new(NODE_EXPR_INDEX, line);
                     ia->op = lu_strdup("slice");
@@ -559,7 +537,7 @@ static ASTNode *parse_primary(Parser *p) {
                     node_list_add(&ia->children, end_expr);
                     n = ia;
                 } else {
-                    /* Regular index */
+                     
                     ASTNode *ia = node_new(NODE_EXPR_INDEX, line);
                     node_list_add(&ia->children, n);
                     node_list_add(&ia->children, first);
@@ -571,27 +549,27 @@ static ASTNode *parse_primary(Parser *p) {
         return n;
     }
 
-    /* cor key as literal: cor/{...} was already tokenized as TOK_COR */
+     
     if (t->type == TOK_COR) {
         ASTNode *n = node_new(NODE_LITERAL_COR, line);
         n->sval = lu_strdup(t->value); consume(p); return n;
     }
 
-    /* Block id reference */
+     
     if (t->type == TOK_BLOCK_ID) {
         ASTNode *n = node_new(NODE_IDENT, line);
         char buf[32]; snprintf(buf, sizeof(buf), "_q%s", t->value);
         n->sval = lu_strdup(buf); consume(p); return n;
     }
 
-    /* fallback */
+     
     ASTNode *n = node_new(NODE_IDENT, line);
     n->sval = lu_strdup(t->value ? t->value : "?");
     consume(p);
     return n;
 }
 
-/* Postfix ++/-- */
+ 
 static ASTNode *parse_postfix(Parser *p) {
     ASTNode *n = parse_primary(p);
     while (check(p, TOK_INC) || check(p, TOK_DEC)) {
@@ -604,7 +582,7 @@ static ASTNode *parse_postfix(Parser *p) {
     return n;
 }
 
-/* Binary with precedence climbing */
+ 
 static int binop_prec(TokenType t) {
     switch (t) {
         case TOK_DSTAR:   return 12;
@@ -622,9 +600,9 @@ static int binop_prec(TokenType t) {
     }
 }
 
-/* parse_unary: Python-стиль 'not' поверх primary/postfix-цепочки.
-   Определён после parse_primary; рекурсия даёт правильную правую
-   ассоциативность цепочек not/not/x. */
+ 
+ 
+ 
 static ASTNode *parse_unary(Parser *p) {
     Token *t = cur(p);
     if (t->type == TOK_IDENT && t->value && !strcmp(t->value, "not")) {
@@ -641,7 +619,7 @@ static ASTNode *parse_binop(Parser *p, int min_prec) {
     ASTNode *left = parse_unary(p);
     while (true) {
         int prec = binop_prec(cur(p)->type);
-        /* Словесные операторы Python-стиля */
+         
         const char *word_op = NULL;
         if (cur(p)->type == TOK_IDENT && cur(p)->value) {
             if (!strcmp(cur(p)->value, "and")) { prec = 3; word_op = "&&"; }
@@ -660,7 +638,7 @@ static ASTNode *parse_binop(Parser *p, int min_prec) {
     return left;
 }
 
-/* Ternary */
+ 
 static ASTNode *parse_expr(Parser *p) {
     ASTNode *cond = parse_binop(p, 0);
     if (match(p, TOK_QUESTION)) {
@@ -674,20 +652,20 @@ static ASTNode *parse_expr(Parser *p) {
     return cond;
 }
 
-/* ---------------------------------------------
-   Type parsing helpers
-   --------------------------------------------- */
+ 
+ 
+ 
 static bool is_type_tok(TokenType t) {
     return t == TOK_TYPE_INT  || t == TOK_TYPE_INT64 || t == TOK_TYPE_FLOAT ||
            t == TOK_TYPE_STR  || t == TOK_TYPE_BOOL  || t == TOK_TYPE_BYTE  ||
            t == TOK_TYPE_IP   || t == TOK_TYPE_ID    || t == TOK_TYPE_COR   ||
            t == TOK_TYPE_MSG  || t == TOK_TYPE_LIB   || t == TOK_TYPE_VOID  ||
-           t == TOK_IDENT; /* user-defined types */
+           t == TOK_IDENT;  
 }
 
-/* Parse a parameter type list for fn types: (int, str) */
+ 
 static void parse_fn_param_types(Parser *p, char *buf, size_t cap) {
-    /* buf does NOT yet contain "(" - add it */
+     
     strncat(buf, "(", cap - strlen(buf) - 1);
     bool first = true;
     while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
@@ -702,40 +680,40 @@ static void parse_fn_param_types(Parser *p, char *buf, size_t cap) {
 }
 
 static char *consume_type(Parser *p) {
-    /* Pointer type: ptr/T → stores as "ptr/T". The lexer hands us the
-       `ptr/` prefix as its own token, so the pointee type is consumed
-       recursively here rather than being mistaken for the declared name. */
+     
+ 
+ 
     if (check(p, TOK_PTR)) {
-        consume(p); /* eat 'ptr/' */
+        consume(p);  
         char *inner = consume_type(p);
         char buf[192];
         snprintf(buf, sizeof(buf), "ptr/%s", inner);
         free(inner);
         return lu_strdup(buf);
     }
-    /* Optional type: ?T → stores as "?T" */
+     
     if (check(p, TOK_QUESTION)) {
-        consume(p); /* eat '?' */
+        consume(p);  
         char *inner = consume_type(p);
         char buf[128];
         snprintf(buf, sizeof(buf), "?%s", inner);
         free(inner);
         return lu_strdup(buf);
     }
-    /* Error union type: !T → stores as "!T" */
+     
     if (check(p, TOK_BANG)) {
-        consume(p); /* eat '!' */
+        consume(p);  
         char *inner = consume_type(p);
         char buf[128];
         snprintf(buf, sizeof(buf), "!%s", inner);
         free(inner);
         return lu_strdup(buf);
     }
-    /* Function pointer type: fn(args) -> ret
-       Stored as "fn:paramtypes->rettype" e.g. "fn:int,int->int".
-       Codegen lowers this to ret (*name)(params). */
+     
+ 
+ 
     if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "fn")) {
-        consume(p); /* eat 'fn' */
+        consume(p);  
         char buf[256] = "fn:";
         if (match(p, TOK_LPAREN)) {
             parse_fn_param_types(p, buf, sizeof(buf));
@@ -743,7 +721,7 @@ static char *consume_type(Parser *p) {
         } else {
             strncat(buf, "()", sizeof(buf) - strlen(buf) - 1);
         }
-        /* Optional return type: -> ret or : ret */
+         
         if (match(p, TOK_PTR_ACCESS) || match(p, TOK_COLON)) {
             strncat(buf, "->", sizeof(buf) - strlen(buf) - 1);
             char *ret = consume_type(p);
@@ -757,12 +735,12 @@ static char *consume_type(Parser *p) {
     if (!is_type_tok(cur(p)->type)) return lu_strdup("auto");
     char *s = lu_strdup(cur(p)->value);
     consume(p);
-    /* Template parameter: Vector<int> → "Vector<int>" */
+     
     if (check(p, TOK_LT)) {
         char buf[256];
         snprintf(buf, sizeof(buf), "%s<", s);
         free(s);
-        consume(p); /* < */
+        consume(p);  
         while (!check(p, TOK_GT) && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
             if (cur(p)->value) {
                 strncat(buf, cur(p)->value, sizeof(buf) - strlen(buf) - 1);
@@ -775,8 +753,8 @@ static char *consume_type(Parser *p) {
         }
         s = lu_strdup(buf);
     }
-    /* Pointer type suffix: int*, void*, str* → append "*" to type name.
-       This lets users write `void* data` or `int* ptr` in function params. */
+     
+ 
     while (check(p, TOK_STAR)) {
         consume(p);
         char pbuf[256];
@@ -803,14 +781,14 @@ static void append_token_text(char *buf, size_t cap, const char *text) {
 }
 
 static ASTNode *parse_import_like(Parser *p, NodeKind kind, int line) {
-    consume(p); /* Import or #include */
+    consume(p);  
     ASTNode *n = node_new(kind, line);
 
     if (check(p, TOK_STR_LIT)) {
         char buf[512];
         const char *sv = cur(p)->value ? cur(p)->value : "";
-        /* Import "<X11/Xlib.h>" - quotes around an angle include: keep the
-           angle form so it lands as a system #include, not "#include <...>" */
+         
+ 
         if (sv[0] == '<' && sv[strlen(sv) - 1] == '>')
             snprintf(buf, sizeof(buf), "%s", sv);
         else
@@ -819,7 +797,7 @@ static ASTNode *parse_import_like(Parser *p, NodeKind kind, int line) {
         consume(p);
     } else if (check(p, TOK_LT)) {
         char buf[512] = "<";
-        consume(p); /* < */
+        consume(p);  
         while (!check(p, TOK_GT) && !check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) {
             append_token_text(buf, sizeof(buf), cur(p)->value);
             consume(p);
@@ -830,24 +808,24 @@ static ASTNode *parse_import_like(Parser *p, NodeKind kind, int line) {
         }
         n->sval = lu_strdup(buf);
     } else if (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) {
-        /* Bare import, e.g. Import Russian: keep it as metadata, not C include. */
+         
         n->sval = lu_strdup(cur(p)->value ? cur(p)->value : "");
         consume(p);
     } else {
         n->sval = lu_strdup("");
     }
 
-    /* Consume any trailing tokens on the import line so angle includes and
-       language imports don't leak into the AST as stray expressions. */
+     
+ 
     while (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) consume(p);
     return n;
 }
 
-/* ---------------------------------------------
-   Statement parsing
-   --------------------------------------------- */
+ 
+ 
+ 
 
-/* Parse param list: int a, str b ... */
+ 
 static void parse_params(Parser *p, ASTNode *fn) {
     while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
         skip_newlines(p);
@@ -855,21 +833,21 @@ static void parse_params(Parser *p, ASTNode *fn) {
 
         int before = p->pos;
         ASTNode *param = node_new(NODE_VAR_DECL, cur(p)->line);
-        /* Two spellings are accepted: `type name` (the original) and
-           `name: type` (the long form used by `fn name(...)` and `def`).
-           The colon form is unambiguous because a type keyword is never
-           followed by ':'. */
+         
+ 
+ 
+ 
         if (check(p, TOK_IDENT) && peek_tok(p, 1)->type == TOK_COLON) {
             param->sval = lu_strdup(cur(p)->value ? cur(p)->value : "_param");
-            consume(p);            /* name */
-            consume(p);            /* : */
+            consume(p);             
+            consume(p);             
             param->type_name = consume_type(p);
         } else {
             param->type_name = consume_type(p);
 
-            /* Accept any non-separator token as the parameter name.
-               This keeps names like `exp` valid even though the lexer also has
-               TOK_EXP for the standalone game command. */
+             
+ 
+ 
             if (!check(p, TOK_COMMA) && !check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
                 param->sval = lu_strdup(cur(p)->value ? cur(p)->value : "_param");
                 consume(p);
@@ -880,25 +858,25 @@ static void parse_params(Parser *p, ASTNode *fn) {
 
         node_list_add(&fn->children, param);
         match(p, TOK_COMMA);
-        if (p->pos == before) consume(p); /* hard safety: malformed params cannot hang */
+        if (p->pos == before) consume(p);  
     }
 }
 
 static ASTNode *parse_if(Parser *p) {
-    int line = cur(p)->line; consume(p); /* If/ or Elif/ */
+    int line = cur(p)->line; consume(p);  
     ASTNode *n = node_new(NODE_IF, line);
 
-    /* condition: read until { or newline */
+     
     ASTNode *cond = parse_expr(p);
     node_list_add(&n->children, cond);
 
-    /* Check for brace-delimited body: If/ cond { ... } */
+     
     skip_newlines(p);
     ASTNode *then_body = node_new(NODE_PROGRAM, line);
 
     if (check(p, TOK_LBRACE)) {
-        /* brace body */
-        consume(p); /* { */
+         
+        consume(p);  
         while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
             skip_newlines(p);
             if (check(p, TOK_RBRACE) || check(p, TOK_EOF)) break;
@@ -906,9 +884,9 @@ static ASTNode *parse_if(Parser *p) {
             if (s) node_list_add(&then_body->children, s);
             opt_newline(p);
         }
-        if (check(p, TOK_RBRACE)) consume(p); /* } */
+        if (check(p, TOK_RBRACE)) consume(p);  
     } else {
-        /* To/-style or inline body - stop after one To/ statement */
+         
         while (!check(p, TOK_ELIF) && !check(p, TOK_ELSE) &&
                !check(p, TOK_BLOCK_ID) && !check(p, TOK_BLOCK_END) &&
                !check(p, TOK_FUNC) && !check(p, TOK_EOF)) {
@@ -919,7 +897,7 @@ static ASTNode *parse_if(Parser *p) {
             ASTNode *s = parse_statement(p);
             if (s) node_list_add(&then_body->children, s);
             opt_newline(p);
-            /* After a To/ statement, stop the then-body */
+             
             if (then_body->children.count > 0) {
                 ASTNode *last = then_body->children.items[then_body->children.count - 1];
                 if (last->kind == NODE_TO) break;
@@ -928,7 +906,7 @@ static ASTNode *parse_if(Parser *p) {
     }
     node_list_add(&n->children, then_body);
 
-    /* Elif / Else */
+     
     skip_newlines(p);
     if (check(p, TOK_ELIF)) {
         ASTNode *alt = parse_if(p);
@@ -938,7 +916,7 @@ static ASTNode *parse_if(Parser *p) {
         opt_newline(p);
         ASTNode *else_body = node_new(NODE_PROGRAM, line);
         if (check(p, TOK_LBRACE)) {
-            consume(p); /* { */
+            consume(p);  
             while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
                 skip_newlines(p);
                 if (check(p, TOK_RBRACE) || check(p, TOK_EOF)) break;
@@ -961,39 +939,39 @@ static ASTNode *parse_if(Parser *p) {
 }
 
 static ASTNode *parse_loop(Parser *p) {
-    int line = cur(p)->line; consume(p); /* Loop/ */
+    int line = cur(p)->line; consume(p);  
     ASTNode *n;
-    /* Check current token BEFORE consuming to avoid pos-1 fragility */
+     
     if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "While")) {
-        consume(p); /* eat "While" */
+        consume(p);  
         n = node_new(NODE_LOOP_WHILE, line);
         node_list_add(&n->children, parse_expr(p));
     } else if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "Each")) {
-        consume(p); /* eat "Each" */
+        consume(p);  
         n = node_new(NODE_LOOP_EACH, line);
         ASTNode *item = node_new(NODE_IDENT, line);
-        item->sval = lu_strdup(cur(p)->value); consume(p); /* item name */
+        item->sval = lu_strdup(cur(p)->value); consume(p);  
         node_list_add(&n->children, item);
-        /* expect 'in' */
+         
         if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "in")) consume(p);
-        node_list_add(&n->children, parse_expr(p)); /* list */
+        node_list_add(&n->children, parse_expr(p));  
     } else {
-        /* Loop/N - count is an integer literal or identifier */
+         
         n = node_new(NODE_LOOP, line);
         ASTNode *cnt = node_new(NODE_LITERAL_INT, line);
         if (check(p, TOK_INT_LIT)) {
             cnt->ival = atoll(cur(p)->value);
             consume(p);
         } else if (check(p, TOK_IDENT)) {
-            /* Loop/varname - treat ident as count expression */
-            free(cnt); /* discard literal node */
+             
+            free(cnt);  
             cnt = parse_expr(p);
         } else {
-            cnt->ival = 1; /* fallback */
+            cnt->ival = 1;  
         }
         node_list_add(&n->children, cnt);
     }
-    /* body in { } */
+     
     skip_newlines(p);
     if (match(p, TOK_LBRACE)) {
         ASTNode *body = node_new(NODE_PROGRAM, line);
@@ -1005,7 +983,7 @@ static ASTNode *parse_loop(Parser *p) {
             ASTNode *s = parse_statement(p);
             if (s) node_list_add(&body->children, s);
             opt_newline(p);
-            if (p->pos == pos_before) consume(p); /* safety: never stall */
+            if (p->pos == pos_before) consume(p);  
         }
         match(p, TOK_RBRACE);
         node_list_add(&n->children, body);
@@ -1014,16 +992,16 @@ static ASTNode *parse_loop(Parser *p) {
 }
 
 static ASTNode *parse_func(Parser *p, bool is_async) {
-    int line = cur(p)->line; consume(p); /* Fn/ */
+    int line = cur(p)->line; consume(p);  
     ASTNode *n = node_new(is_async ? NODE_ASYNC_FUNC : NODE_FUNC_DECL, line);
-    n->sval = lu_strdup(cur(p)->value); consume(p); /* name */
+    n->sval = lu_strdup(cur(p)->value); consume(p);  
     match(p, TOK_LPAREN);
     parse_params(p, n);
     match(p, TOK_RPAREN);
-    /* return type */
+     
     if (match(p, TOK_COLON)) n->type_name = consume_type(p);
     skip_newlines(p);
-    /* body { } */
+     
     if (match(p, TOK_LBRACE)) {
         ASTNode *body = node_new(NODE_PROGRAM, line);
         skip_newlines(p);
@@ -1034,7 +1012,7 @@ static ASTNode *parse_func(Parser *p, bool is_async) {
             ASTNode *s = parse_statement(p);
             if (s) node_list_add(&body->children, s);
             opt_newline(p);
-            if (p->pos == pos_before) consume(p); /* safety: never stall */
+            if (p->pos == pos_before) consume(p);  
         }
         match(p, TOK_RBRACE);
         node_list_add(&n->children, body);
@@ -1042,18 +1020,18 @@ static ASTNode *parse_func(Parser *p, bool is_async) {
     return n;
 }
 
-/* Long-form function declaration: fn name(params) Type { }.
-   Also used by legacy internal def-method nodes (the public front-end never
-   exposes a second declaration syntax). */
+ 
+ 
+ 
 static ASTNode *parse_def_func(Parser *p) {
     int line = cur(p)->line;
-    consume(p); /* eat declaration keyword */
+    consume(p);  
     ASTNode *n = node_new(NODE_FUNC_DECL, line);
     if (check(p, TOK_IDENT)) { n->sval = lu_strdup(cur(p)->value); consume(p); }
     match(p, TOK_LPAREN);
     parse_params(p, n);
     match(p, TOK_RPAREN);
-    /* The public spelling has no separator before the return type. */
+     
     if (!check(p, TOK_LBRACE) && !check(p, TOK_NEWLINE) && !check(p, TOK_EOF))
         n->type_name = consume_type(p);
     skip_newlines(p);
@@ -1067,7 +1045,7 @@ static ASTNode *parse_def_func(Parser *p) {
             ASTNode *s = parse_statement(p);
             if (s) node_list_add(&body->children, s);
             opt_newline(p);
-            if (p->pos == pos_before) consume(p); /* safety: never stall */
+            if (p->pos == pos_before) consume(p);  
         }
         match(p, TOK_RBRACE);
         node_list_add(&n->children, body);
@@ -1093,10 +1071,10 @@ static ASTNode *parse_try(Parser *p) {
     match(p, TOK_RBRACE);
     node_list_add(&n->children, try_body);
     skip_newlines(p);
-    /* catch */
+     
     while (match(p, TOK_CATCH)) {
         ASTNode *catch = node_new(NODE_PROGRAM, cur(p)->line);
-        catch->sval = lu_strdup(cur(p)->value); consume(p); /* error type */
+        catch->sval = lu_strdup(cur(p)->value); consume(p);  
         skip_newlines(p);
         match(p, TOK_LBRACE);
         skip_newlines(p);
@@ -1112,7 +1090,7 @@ static ASTNode *parse_try(Parser *p) {
         node_list_add(&n->children, catch);
         skip_newlines(p);
     }
-    /* finally */
+     
     if (match(p, TOK_FINALLY)) {
         ASTNode *fin = node_new(NODE_PROGRAM, cur(p)->line);
         skip_newlines(p); match(p, TOK_LBRACE); skip_newlines(p);
@@ -1130,11 +1108,11 @@ static ASTNode *parse_try(Parser *p) {
     return n;
 }
 
-/* ---------------------------------------------
-   OOP PARSERS  (v3: class, template, obj, cl, dam, onl, snd--)
-   --------------------------------------------- */
+ 
+ 
+ 
 
-/* Parse access modifier: pub / prv / prt - returns as sval on member */
+ 
 static const char *parse_access(Parser *p) {
     if (check(p, TOK_IDENT)) {
         const char *v = cur(p)->value;
@@ -1142,18 +1120,18 @@ static const char *parse_access(Parser *p) {
             const char *acc = lu_strdup(v); consume(p); return acc;
         }
     }
-    return "pub"; /* default public */
+    return "pub";  
 }
 
-/* Parse class/interface/impl block:
-   class Foo extends Bar { ... }
-   interface IFoo { ... }
-   impl Foo : IFoo { ... }
-   template<T> class Vec { ... }
-*/
+ 
+ 
+ 
+ 
+ 
+ 
 static ASTNode *parse_class(Parser *p) {
     int line = cur(p)->line;
-    const char *keyword = lu_strdup(cur(p)->value); consume(p); /* class/interface/impl/template */
+    const char *keyword = lu_strdup(cur(p)->value); consume(p);  
 
     NodeKind kind = NODE_CLASS_DECL;
     if (!strcmp(keyword, "interface")) kind = NODE_INTERFACE_DECL;
@@ -1162,29 +1140,29 @@ static ASTNode *parse_class(Parser *p) {
 
     ASTNode *n = node_new(kind, line);
 
-    /* template<T> - read type param */
+     
     if (!strcmp(keyword, "template")) {
         if (check(p, TOK_LT)) {
-            consume(p); /* < */
-            n->annot = lu_strdup(cur(p)->value); consume(p); /* T */
-            match(p, TOK_GT); /* > */
+            consume(p);  
+            n->annot = lu_strdup(cur(p)->value); consume(p);  
+            match(p, TOK_GT);  
             skip_newlines(p);
-            /* expect 'class' keyword after template<T> */
+             
             if (check(p, TOK_STRUCT) || (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "class")))
                 consume(p);
         }
     }
 
-    /* class name */
+     
     if (check(p, TOK_IDENT)) {
         n->sval = lu_strdup(cur(p)->value); consume(p);
     }
 
-    /* extends BaseClass  or  : Interface */
+     
     if ((check(p, TOK_IDENT) && !strcmp(cur(p)->value, "extends")) || check(p, TOK_COLON)) {
-        consume(p); /* skip 'extends' or ':' */
+        consume(p);  
         ASTNode *base = node_new(NODE_INHERIT, line);
-        /* collect comma-separated base names */
+         
         char bases[256] = {0};
         while (check(p, TOK_IDENT)) {
             if (bases[0]) strncat(bases, ",", sizeof(bases)-strlen(bases)-1);
@@ -1206,12 +1184,12 @@ static ASTNode *parse_class(Parser *p) {
         const char *access = parse_access(p);
         skip_newlines(p);
 
-        /* Constructor: same name as class or 'new' */
+         
         if (check(p, TOK_IDENT) && n->sval &&
             (!strcmp(cur(p)->value, n->sval) || !strcmp(cur(p)->value, "new"))) {
             ASTNode *ctor = node_new(NODE_CONSTRUCTOR, mline);
             ctor->annot = lu_strdup(access);
-            consume(p); /* name */
+            consume(p);  
             match(p, TOK_LPAREN);
             while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
                 ASTNode *param = node_new(NODE_VAR_DECL, mline);
@@ -1221,8 +1199,8 @@ static ASTNode *parse_class(Parser *p) {
                 match(p, TOK_COMMA);
             }
             match(p, TOK_RPAREN);
-            /* optional return type: new(...):void / new(...) -> void -
-               без этого 'void' оставался в потоке и ломал тело конструктора */
+             
+ 
             if (match(p, TOK_COLON) || match(p, TOK_PTR_ACCESS) || match(p, TOK_ARROW))
                 consume_type(p);
             skip_newlines(p); match(p, TOK_LBRACE); skip_newlines(p);
@@ -1239,13 +1217,13 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* Destructor: ~ClassName or del */
+         
         if ((check(p, TOK_TILDE)) ||
             (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "del"))) {
             ASTNode *dtor = node_new(NODE_DESTRUCTOR, mline);
             dtor->annot = lu_strdup(access);
-            consume(p); /* ~ or del */
-            if (check(p, TOK_IDENT)) consume(p); /* name */
+            consume(p);  
+            if (check(p, TOK_IDENT)) consume(p);  
             if (check(p, TOK_LPAREN)) { match(p, TOK_LPAREN); match(p, TOK_RPAREN); }
             match(p, TOK_COLON);
             skip_newlines(p); match(p, TOK_LBRACE); skip_newlines(p);
@@ -1262,7 +1240,7 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* Method: virtual/override prefix, then Fn/ */
+         
         bool is_virtual = false, is_override = false;
         if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "virtual"))  { is_virtual  = true; consume(p); }
         if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "override")) { is_override = true; consume(p); }
@@ -1277,7 +1255,7 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* Method form: def name(params) -> Type { } */
+         
         if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "def") &&
             peek_tok(p, 1)->type == TOK_IDENT && peek_tok(p, 2)->type == TOK_LPAREN) {
             ASTNode *method = parse_def_func(p);
@@ -1289,11 +1267,11 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* op overload: op+(other):Type { } */
+         
         if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "op")) {
             consume(p);
             ASTNode *op = node_new(NODE_OP_OVERLOAD, mline);
-            op->op = lu_strdup(cur(p)->value); consume(p); /* operator symbol */
+            op->op = lu_strdup(cur(p)->value); consume(p);  
             op->annot = lu_strdup(access);
             match(p, TOK_LPAREN);
             ASTNode *param = node_new(NODE_VAR_DECL, mline);
@@ -1316,13 +1294,13 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* Field: type name [= value] or type name[size][size]... */
+         
         if (is_type_tok(cur(p)->type) || check(p, TOK_IDENT)) {
             ASTNode *field = node_new(NODE_VAR_DECL, mline);
             field->annot   = lu_strdup(access);
             field->type_name = consume_type(p);
             if (check(p, TOK_IDENT)) { field->sval = lu_strdup(cur(p)->value); consume(p); }
-            /* optional [size] for array fields - supports multi-dimensional */
+             
             int cfndims = 0;
             while (match(p, TOK_LBRACKET)) {
                 if (cfndims == 0) field->op = lu_strdup("array");
@@ -1338,7 +1316,7 @@ static ASTNode *parse_class(Parser *p) {
             opt_newline(p); continue;
         }
 
-        /* fallback: skip unknown token */
+         
         consume(p); opt_newline(p);
     }
     match(p, TOK_RBRACE);
@@ -1347,7 +1325,7 @@ static ASTNode *parse_class(Parser *p) {
 
 static ASTNode *parse_struct(Parser *p) {
     int line = cur(p)->line;
-    /* Check if this is a union (the caller may have routed a TOK_UNION here) */
+     
     bool is_union = (cur(p)->type == TOK_UNION);
     consume(p);
     ASTNode *n = node_new(is_union ? NODE_UNION_DECL : NODE_STRUCT_DECL, line);
@@ -1358,8 +1336,8 @@ static ASTNode *parse_struct(Parser *p) {
         if (check(p, TOK_RBRACE)) break;
         int pos_before = p->pos;
 
-        /* Methods in struct bodies (Fn/ and def) are lowered
-           like class methods: Struct_method(Struct *this, ...). */
+         
+ 
         if (check(p, TOK_FUNC)) {
             ASTNode *method = parse_func(p, false);
             method->kind = NODE_METHOD_DECL;
@@ -1377,9 +1355,9 @@ static ASTNode *parse_struct(Parser *p) {
         }
 
         ASTNode *field = node_new(NODE_VAR_DECL, cur(p)->line);
-        /* Two accepted field shapes:
-             int x        - type first (classic Lu)
-             x: int       - name first (long form, mirrors `var x: int`) */
+         
+ 
+ 
         if (check(p, TOK_IDENT) && peek_tok(p, 1)->type == TOK_COLON) {
             field->sval = lu_strdup(cur(p)->value);
             consume(p);
@@ -1391,7 +1369,7 @@ static ASTNode *parse_struct(Parser *p) {
                 field->sval = lu_strdup(cur(p)->value); consume(p);
             }
         }
-        /* optional [size] for array fields - supports multi-dimensional */
+         
         int fndims = 0;
         while (match(p, TOK_LBRACKET)) {
             if (fndims == 0) field->op = lu_strdup("array");
@@ -1400,13 +1378,13 @@ static ASTNode *parse_struct(Parser *p) {
             fndims++;
         }
         field->ival = fndims;
-        /* optional = default value */
+         
         if (match(p, TOK_ASSIGN)) {
             node_list_add(&field->children, parse_expr(p));
         }
         node_list_add(&n->children, field);
         opt_newline(p);
-        if (p->pos == pos_before) consume(p); /* safety: never stall */
+        if (p->pos == pos_before) consume(p);  
     }
     match(p, TOK_RBRACE);
     return n;
@@ -1425,7 +1403,7 @@ static ASTNode *parse_enum(Parser *p) {
         if (match(p, TOK_ASSIGN)) {
             const char *mv = cur(p)->value ? cur(p)->value : "0";
             member->ival = strtoll(mv, NULL, 0);
-            member->bval = true; /* explicit initializer, including = 0 */
+            member->bval = true;  
             consume(p);
         }
         node_list_add(&n->children, member);
@@ -1450,8 +1428,8 @@ static ASTNode *parse_namespace(Parser *p) {
     return n;
 }
 
-/* Parse an lvalue assignment: x = expr, obj.field = expr, arr[i] = expr. */
-/* Helper: is this token a compound assignment operator? */
+ 
+ 
 static bool is_compound_assign(TokenType t) {
     return t == TOK_ASSIGN ||
            t == TOK_PLUS_EQ || t == TOK_MINUS_EQ || t == TOK_STAR_EQ ||
@@ -1460,7 +1438,7 @@ static bool is_compound_assign(TokenType t) {
            t == TOK_RSHIFT_EQ;
 }
 
-/* Map a compound assignment token to its binary operator symbol. */
+ 
 static const char *compound_op(TokenType t) {
     switch (t) {
         case TOK_PLUS_EQ:    return "+";
@@ -1477,9 +1455,9 @@ static const char *compound_op(TokenType t) {
     }
 }
 
-/* Re-parse a slice of the token stream as a single expression. Used to
-   turn an assignment target ("a[i].f") into a structural AST node so a
-   backend can compute its address instead of re-parsing text. */
+ 
+ 
+ 
 static ASTNode *build_lvalue_from_tokens(Parser *p, int start, int end) {
     int n = end - start;
     if (n <= 0) return NULL;
@@ -1518,8 +1496,8 @@ static ASTNode *parse_assignment_stmt(Parser *p) {
             consume(p);
         } else {
             append_token_text(extra, sizeof(extra), "[");
-            consume(p); /* [ */
-            /* consume the full index expression: walk tokens until matching ] */
+            consume(p);  
+             
             int depth = 1;
             char idx[192] = "";
             while (depth > 0 && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
@@ -1541,37 +1519,37 @@ static ASTNode *parse_assignment_stmt(Parser *p) {
         n->sval = lu_strdup(buf);
     }
 
-    /* Build a structural left-hand side over the token range we just
-       walked. Used by the native backend; the text in sval stays for
-       the C backend. */
+     
+ 
+ 
     n->lhs = build_lvalue_from_tokens(p, lval_start, p->pos);
 
-    /* Match the assignment operator (plain or compound). */
+     
     TokenType at = cur(p)->type;
     const char *cop = compound_op(at);
     if (is_compound_assign(at)) consume(p);
-    else cop = NULL; /* fallback: no operator consumed; treat as plain = */
+    else cop = NULL;  
 
     ASTNode *rhs = parse_expr(p);
 
     if (cop) {
-        /* x += y  →  x = x + y. Record the operator in op so codegen
-           can expand it. */
+         
+ 
         n->op = lu_strdup(cop);
     }
     node_list_add(&n->children, rhs);
     return n;
 }
 
-/* Long-form declaration: `var name: type = expr` / `let name: type = expr`.
-   The name comes first and the type follows it, which reads better once
-   types get long (`ptr/byte`, `fn(int)->int`). The type may be omitted and
-   defaults to `auto`. Produces the same NODE_VAR_DECL as the compact
-   `type name = expr` form, so both backends handle it without changes. */
+ 
+ 
+ 
+ 
+ 
 static ASTNode *parse_let_decl(Parser *p) {
     int line = cur(p)->line;
     Token *kw = cur(p);
-    consume(p); /* eat 'var' / 'let' */
+    consume(p);  
     ASTNode *n = node_new(NODE_VAR_DECL, line);
 
     if (check(p, TOK_IDENT)) {
@@ -1589,7 +1567,7 @@ static ASTNode *parse_let_decl(Parser *p) {
         n->type_name = lu_strdup("auto");
     }
 
-    /* Array dimensions come after the type in this form: byte[16]. */
+     
     int ndims = 0;
     while (match(p, TOK_LBRACKET)) {
         if (ndims == 0) n->op = lu_strdup("array");
@@ -1599,9 +1577,9 @@ static ASTNode *parse_let_decl(Parser *p) {
     }
     n->ival = ndims;
 
-    /* `var p: ptr/T` is the long form of `ptr/T p`. Both become a pointer
-       declaration so that `Free/`, `->` and semantic pointer checks agree.
-       An array of pointers keeps the ordinary array declaration path. */
+     
+ 
+ 
     if (ndims == 0 && n->type_name && !strncmp(n->type_name, "ptr/", 4)) {
         char *pointee = lu_strdup(n->type_name + 4);
         free(n->type_name);
@@ -1611,7 +1589,7 @@ static ASTNode *parse_let_decl(Parser *p) {
 
     if (match(p, TOK_ASSIGN)) {
         if (ndims > 0 && match(p, TOK_LBRACE)) {
-            /* Same flat/nested brace initialiser as the compact form. */
+             
             while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
                 skip_newlines(p);
                 if (check(p, TOK_RBRACE) || check(p, TOK_EOF)) break;
@@ -1641,20 +1619,20 @@ static ASTNode *parse_let_decl(Parser *p) {
     return n;
 }
 
-/* ---------------------------------------------
-   Variable declaration
-   (only when a type keyword is followed by ident = value)
-   --------------------------------------------- */
+ 
+ 
+ 
+ 
 static ASTNode *parse_var_decl(Parser *p) {
     int line = cur(p)->line;
     ASTNode *n = node_new(NODE_VAR_DECL, line);
     n->type_name = consume_type(p);
-    n->sval = lu_strdup(cur(p)->value); consume(p); /* var name */
-    /* optional [size] for arrays - supports multi-dimensional:
-       int m[3][3], int cube[2][3][4]. We collect each dimension
-       as a child; the first dimension is children[0], etc.
-       For codegen we need to know how many dimensions there are,
-       so we store the count in ival. */
+    n->sval = lu_strdup(cur(p)->value); consume(p);  
+     
+ 
+ 
+ 
+ 
     int ndims = 0;
     while (match(p, TOK_LBRACKET)) {
         if (ndims == 0) {
@@ -1664,23 +1642,23 @@ static ASTNode *parse_var_decl(Parser *p) {
         match(p, TOK_RBRACKET);
         ndims++;
     }
-    n->ival = ndims;  /* number of dimensions (0 = not an array) */
-    /* optional initialiser {a, b, c} - supports nested braces and newlines:
-       int m[2][2] = {{1, 2}, {3, 4}}
-       int F[2][2] = {
-           {1, 2},
-           {3, 4}
-       } */
+    n->ival = ndims;   
+     
+ 
+ 
+ 
+ 
+ 
     if (match(p, TOK_ASSIGN)) {
         if (match(p, TOK_LBRACE)) {
             while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
                 skip_newlines(p);
                 if (check(p, TOK_RBRACE) || check(p, TOK_EOF)) break;
                 if (check(p, TOK_LBRACE)) {
-                    /* nested list - reuse the list-literal node */
+                     
                     ASTNode *sub = node_new(NODE_EXPR_INDEX, cur(p)->line);
                     sub->op = lu_strdup("list");
-                    consume(p); /* { */
+                    consume(p);  
                     while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
                         skip_newlines(p);
                         if (check(p, TOK_RBRACE) || check(p, TOK_EOF)) break;
@@ -1697,23 +1675,23 @@ static ASTNode *parse_var_decl(Parser *p) {
             skip_newlines(p);
             match(p, TOK_RBRACE);
         } else {
-            /* = expr (non-array initialiser) */
+             
             node_list_add(&n->children, parse_expr(p));
         }
     }
     return n;
 }
 
-/* ---------------------------------------------
-   MAIN parse_statement
-   --------------------------------------------- */
+ 
+ 
+ 
 static ASTNode *parse_statement(Parser *p) {
     skip_newlines(p);
     Token *t = cur(p);
     int line = t->line;
 
     switch (t->type) {
-    /* -- L1 SYSTEM -- */
+     
     case TOK_LANG_DECL: {
         ASTNode *n = node_new(NODE_LANG_DECL, line); consume(p); return n;
     }
@@ -1721,24 +1699,24 @@ static ASTNode *parse_statement(Parser *p) {
         return parse_import_like(p, NODE_IMPORT, line);
     case TOK_MODE: {
         consume(p);
-        /* expect: us *mode* - consume rest of line */
-        if (check(p, TOK_IDENT)) consume(p); /* 'us' */
-        /* collect mode name: may be *word* (STAR IDENT STAR) or bare IDENT */
+         
+        if (check(p, TOK_IDENT)) consume(p);  
+         
         char mode_buf[64] = "";
         if (check(p, TOK_STAR)) {
-            consume(p); /* leading * */
+            consume(p);  
             if (check(p, TOK_IDENT)) {
                 strncpy(mode_buf, cur(p)->value, 63);
                 consume(p);
             }
-            if (check(p, TOK_STAR)) consume(p); /* trailing * */
+            if (check(p, TOK_STAR)) consume(p);  
         } else if (check(p, TOK_IDENT)) {
             strncpy(mode_buf, cur(p)->value, 63);
             consume(p);
         }
         ASTNode *n = node_new(NODE_MODE, line);
         n->sval = lu_strdup(mode_buf);
-        /* consume any trailing tokens until newline */
+         
         while (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) consume(p);
         return n;
     }
@@ -1759,7 +1737,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_DEFINE: {
         consume(p);
         ASTNode *n = node_new(NODE_DEFINE, line);
-        n->sval = lu_strdup(cur(p)->value); consume(p); /* name */
+        n->sval = lu_strdup(cur(p)->value); consume(p);  
         node_list_add(&n->children, parse_expr(p)); return n;
     }
     case TOK_INCLUDE:
@@ -1781,11 +1759,11 @@ static ASTNode *parse_statement(Parser *p) {
         n->annot = lu_strdup(t->value); consume(p); return n;
     }
 
-    /* -- L2 LOGIC -- */
+     
     case TOK_BLOCK_ID: {
         ASTNode *n = node_new(NODE_BLOCK, line);
         n->block_n = atoi(t->value); consume(p);
-        /* parse children until next #q or EOF */
+         
         skip_newlines(p);
         while (!check(p, TOK_BLOCK_ID) && !check(p, TOK_BLOCK_END) && !check(p, TOK_EOF)) {
             skip_newlines(p);
@@ -1794,7 +1772,7 @@ static ASTNode *parse_statement(Parser *p) {
             ASTNode *s = parse_statement(p);
             if (s) node_list_add(&n->children, s);
             opt_newline(p);
-            if (p->pos == pos_before) consume(p); /* safety: never stall */
+            if (p->pos == pos_before) consume(p);  
         }
         match(p, TOK_BLOCK_END);
         return n;
@@ -1804,14 +1782,14 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_FUNC:  return parse_func(p, false);
     case TOK_TRY:   return parse_try(p);
     case TOK_STRUCT: {
-        /* distinguish struct / class / interface / impl / template */
+         
         const char *kw = cur(p)->value ? cur(p)->value : "";
         if (!strcmp(kw,"class") || !strcmp(kw,"interface") ||
             !strcmp(kw,"impl")  || !strcmp(kw,"template"))
             return parse_class(p);
         return parse_struct(p);
     }
-    case TOK_UNION:  return parse_struct(p); /* unions parse like structs */
+    case TOK_UNION:  return parse_struct(p);  
     case TOK_ENUM:   return parse_enum(p);
     case TOK_NS:     return parse_namespace(p);
     case TOK_MODULE: {
@@ -1833,8 +1811,8 @@ static ASTNode *parse_statement(Parser *p) {
         consume(p);
         int lval_start = p->pos;
         ASTNode *n = node_new(NODE_SET, line);
-        n->sval = lu_strdup(cur(p)->value); consume(p); /* var */
-        /* optional field chain */
+        n->sval = lu_strdup(cur(p)->value); consume(p);  
+         
         while (check(p, TOK_DOT) || check(p, TOK_PTR_ACCESS) || check(p, TOK_LBRACKET)) {
             char extra[512] = "";
             if (check(p, TOK_DOT) || check(p, TOK_PTR_ACCESS)) {
@@ -1844,7 +1822,7 @@ static ASTNode *parse_statement(Parser *p) {
                 consume(p);
             } else {
                 append_token_text(extra, sizeof(extra), "["); consume(p);
-                /* consume the full index expression: walk tokens until matching ] */
+                 
                 int depth = 1;
                 char idx[256] = "";
                 while (depth > 0 && !check(p, TOK_EOF) && !check(p, TOK_NEWLINE)) {
@@ -1866,7 +1844,7 @@ static ASTNode *parse_statement(Parser *p) {
         }
         n->lhs = build_lvalue_from_tokens(p, lval_start, p->pos);
 
-        /* Match assignment operator (plain or compound). */
+         
         TokenType at = cur(p)->type;
         const char *cop = compound_op(at);
         if (is_compound_assign(at)) consume(p);
@@ -1894,12 +1872,12 @@ static ASTNode *parse_statement(Parser *p) {
         }
         match(p, TOK_RPAREN); return n;
     }
-    /* -- GAME ENGINE команды -- */
+     
     case TOK_CR: {
-        /* cr(obj;name) уже распарсен лексером - значение в t->value */
+         
         ASTNode *n = node_new(NODE_CR, line);
         n->sval = lu_strdup(t->value); consume(p);
-        /* optional exp после */
+         
         if (check(p, TOK_EXP) || (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "exp")))
             consume(p);
         return n;
@@ -1907,7 +1885,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_DAM: {
         ASTNode *n = node_new(NODE_DAM, line);
         n->sval = lu_strdup(t->value); consume(p);
-        /* optional (vl"-15") */
+         
         if (check(p, TOK_SEMICOLON)) { consume(p); }
         if (check(p, TOK_LPAREN)) {
             consume(p);
@@ -1919,7 +1897,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_ONL: {
         ASTNode *n = node_new(NODE_ONL, line);
         n->sval = lu_strdup(t->value); consume(p);
-        /* optional следующее выражение */
+         
         if (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF))
             node_list_add(&n->children, parse_statement(p));
         return n;
@@ -1927,7 +1905,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_FUNC_CALL: {
         ASTNode *n = node_new(NODE_FUNC_CALL_GAME, line);
         n->sval = lu_strdup(t->value); consume(p);
-        /* optional ;onl(...) */
+         
         if (check(p, TOK_SEMICOLON)) { consume(p); }
         if (check(p, TOK_ONL)) {
             ASTNode *onl = node_new(NODE_ONL, line);
@@ -1943,8 +1921,8 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_CL: {
         consume(p);
         ASTNode *n = node_new(NODE_CL, line);
-        /* cl --#q3 → читаем номер блока */
-        match(p, TOK_DEC); /* -- */
+         
+        match(p, TOK_DEC);  
         if (check(p, TOK_BLOCK_ID)) {
             n->sval = lu_strdup(cur(p)->value); consume(p);
         }
@@ -1957,7 +1935,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_THROW: {
         consume(p);
         ASTNode *n = node_new(NODE_THROW, line);
-        node_list_add(&n->children, parse_expr(p)); /* code or err const */
+        node_list_add(&n->children, parse_expr(p));  
         if (check(p, TOK_STR_LIT)) {
             ASTNode *msg = node_new(NODE_LITERAL_STR, line);
             msg->sval = lu_strdup(cur(p)->value); consume(p);
@@ -1966,11 +1944,11 @@ static ASTNode *parse_statement(Parser *p) {
         return n;
     }
 
-    /* -- L3 USER -- */
+     
     case TOK_USER: {
         consume(p);
         ASTNode *n = node_new(NODE_USER_DECL, line);
-        /* collect rest of line */
+         
         char buf[512] = ""; int bi = 0;
         while (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) {
             if (cur(p)->value) {
@@ -1986,9 +1964,9 @@ static ASTNode *parse_statement(Parser *p) {
         consume(p);
         ASTNode *n = node_new(NODE_SEND, line);
         if (check(p, TOK_LBRACKET)) {
-            consume(p); /* eat [ */
+            consume(p);  
             ASTNode *m = node_new(NODE_LITERAL_STR, line);
-            m->sval = lu_strdup(cur(p)->value); consume(p); /* payload content */
+            m->sval = lu_strdup(cur(p)->value); consume(p);  
             match(p, TOK_RBRACKET);
             node_list_add(&n->children, m);
         } else if (check(p, TOK_STR_LIT)) {
@@ -2021,13 +1999,13 @@ static ASTNode *parse_statement(Parser *p) {
         node_list_add(&n->children, parse_expr(p)); return n;
     }
 
-    /* -- L4 NETWORK -- */
+     
     case TOK_SERVER: {
         consume(p);
         ASTNode *n = node_new(NODE_SERVER_DECL, line);
-        /* read #q[n] */
+         
         if (check(p, TOK_BLOCK_ID)) { n->block_n = atoi(cur(p)->value); consume(p); }
-        /* rest of line as sval (bounded) */
+         
         char buf[512] = "";
         while (!check(p, TOK_NEWLINE) && !check(p, TOK_EOF)) {
             if (cur(p)->value) {
@@ -2045,13 +2023,13 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_INQ: {
         consume(p);
         ASTNode *n = node_new(NODE_INQ, line);
-        /* expect: mes#q[n] or data#q[n] etc. */
+         
         n->sval = lu_strdup(cur(p)->value); consume(p); return n;
     }
     case TOK_SEND: {
         ASTNode *n = node_new(NODE_SEND, line);
         n->sval = lu_strdup(t->value); consume(p);
-        /* optional → ip ... */
+         
         if (match(p, TOK_ARROW)) {
             if (check(p, TOK_TYPE_IP)) consume(p);
             ASTNode *ip = node_new(NODE_LITERAL_IP, line);
@@ -2072,7 +2050,7 @@ static ASTNode *parse_statement(Parser *p) {
         node_list_add(&n->children, parse_expr(p)); return n;
     }
 
-    /* -- C-LEVEL MEMORY -- */
+     
     case TOK_PTR: {
         consume(p);
         ASTNode *n = node_new(NODE_PTR_DECL, line);
@@ -2084,7 +2062,7 @@ static ASTNode *parse_statement(Parser *p) {
     case TOK_ALLOC: {
         consume(p);
         ASTNode *n = node_new(NODE_ALLOC, line);
-        /* type:size */
+         
         n->type_name = consume_type(p);
         match(p, TOK_COLON);
         node_list_add(&n->children, parse_expr(p)); return n;
@@ -2125,7 +2103,7 @@ static ASTNode *parse_statement(Parser *p) {
         node_list_add(&n->children, inner); return n;
     }
 
-    /* -- ASYNC -- */
+     
     case TOK_AWAIT: {
         consume(p);
         ASTNode *n = node_new(NODE_AWAIT, line);
@@ -2137,21 +2115,21 @@ static ASTNode *parse_statement(Parser *p) {
         node_list_add(&n->children, parse_expr(p)); return n;
     }
     case TOK_CHAN: {
-        consume(p); /* eat Chan/ */
+        consume(p);  
         ASTNode *n = node_new(NODE_CHAN_DECL, line);
-        /* Chan/name - there is no type, the name IS the variable.
-           Old code called consume_type() which ate the name as a type,
-           producing `lu_chan_t * = lu_chan_new();` (missing var name).
-           Channels are always lu_chan_t*, so we hardcode the type. */
+         
+ 
+ 
+ 
         n->type_name = lu_strdup("chan");
         n->sval = lu_strdup(cur(p)->value ? cur(p)->value : "_chan");
-        consume(p); /* eat the channel name */
+        consume(p);  
         return n;
     }
     case TOK_CHAN_SEND: {
         consume(p);
         ASTNode *n = node_new(NODE_CHAN_SEND, line);
-        n->sval = lu_strdup(cur(p)->value); consume(p); /* channel */
+        n->sval = lu_strdup(cur(p)->value); consume(p);  
         match(p, TOK_LARROW);
         node_list_add(&n->children, parse_expr(p)); return n;
     }
@@ -2191,11 +2169,11 @@ static ASTNode *parse_statement(Parser *p) {
         match(p, TOK_RBRACE); return n;
     }
 
-    /* -- DEBUG -- */
+     
     case TOK_LOG: {
         consume(p);
         ASTNode *n = node_new(NODE_LOG, line);
-        n->sval = lu_strdup(cur(p)->value); /* level */ consume(p);
+        n->sval = lu_strdup(cur(p)->value);   consume(p);
         node_list_add(&n->children, parse_expr(p)); return n;
     }
     case TOK_ASSERT: {
@@ -2218,7 +2196,7 @@ static ASTNode *parse_statement(Parser *p) {
     }
     case TOK_BREAK_BP: {
         consume(p);
-        /* Break/ = C break statement (loop exit) */
+         
         ASTNode *n = node_new(NODE_RETURN, line);
         n->sval = lu_strdup("__break__");
         return n;
@@ -2230,54 +2208,54 @@ static ASTNode *parse_statement(Parser *p) {
         n->type_name = lu_strdup(cur(p)->value); consume(p); return n;
     }
 
-    /* -- Type keywords starting a var decl -- */
+     
     case TOK_TYPE_INT: case TOK_TYPE_INT64: case TOK_TYPE_FLOAT:
     case TOK_TYPE_STR: case TOK_TYPE_BOOL: case TOK_TYPE_BYTE:
     case TOK_TYPE_IP: case TOK_TYPE_ID: case TOK_TYPE_MSG:
     case TOK_TYPE_LIB: case TOK_TYPE_VOID: case TOK_TYPE_COR:
         return parse_var_decl(p);
 
-    /* ?T and !T - optional and error union types */
+     
     case TOK_QUESTION:
     case TOK_BANG:
         return parse_var_decl(p);
 
-    /* -- IDENT - could be type, assignment, or expression -- */
+     
     case TOK_IDENT: {
         const char *v = cur(p)->value ? cur(p)->value : "";
 
-        /* Vector<T> name - built-in generic container type declaration.
-           Must be checked before the assignment/expression fallback,
-           because `Vector < int > nums` looks like a comparison expression. */
+         
+ 
+ 
         if (!strcmp(v, "Vector") && peek_tok(p, 1)->type == TOK_LT) {
             return parse_var_decl(p);
         }
-        /* Unique<T> and Shared<T> - smart pointer types */
+         
         if ((!strcmp(v, "Unique") || !strcmp(v, "Shared")) &&
             peek_tok(p, 1)->type == TOK_LT) {
             return parse_var_decl(p);
         }
-        /* fn(args) -> ret name - function pointer type declaration.
-           Must be checked before the expression fallback because
-           `fn(int, int) -> int op = add` looks like a function call. */
+         
+ 
+ 
         if (!strcmp(v, "fn") && peek_tok(p, 1)->type == TOK_LPAREN) {
             return parse_var_decl(p);
         }
-        /* fn name(params) ret { } - long form used by the Lu front-end.
-           `fn(` above is the function-pointer type; `fn` followed by a
-           name can only be a declaration. */
+         
+ 
+ 
         if (!strcmp(v, "fn") && peek_tok(p, 1)->type == TOK_IDENT) {
             return parse_def_func(p);
         }
-        /* var name: type = expr / let name: type = expr - the long-form
-           declaration. Require an identifier next so existing code that
-           uses `var` or `let` as a plain variable name keeps working. */
+         
+ 
+ 
         if ((!strcmp(v, "var") || !strcmp(v, "let")) &&
             peek_tok(p, 1)->type == TOK_IDENT) {
             return parse_let_decl(p);
         }
-        /* raw { 0x48, 0x31, ... } - literal machine-code bytes for the
-           native backend, where `asm { }` text cannot be assembled. */
+         
+ 
         if (!strcmp(v, "raw") && peek_tok(p, 1)->type == TOK_LBRACE) {
             consume(p);
             ASTNode *rn = node_new(NODE_ASM_STMT, line);
@@ -2295,9 +2273,9 @@ static ASTNode *parse_statement(Parser *p) {
             return rn;
         }
 
-        /* -- Word-form keywords accepted by the internal parser -- */
+         
 
-        /* if cond { } - word-form alternative to If/ */
+         
         if (!strcmp(v, "if")) {
             consume(p);
             ASTNode *n = node_new(NODE_IF, line);
@@ -2317,7 +2295,7 @@ static ASTNode *parse_statement(Parser *p) {
                 match(p, TOK_RBRACE);
             }
             node_list_add(&n->children, then_body);
-            /* check for elif/else chain */
+             
             skip_newlines(p);
             if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "elif")) {
                 ASTNode *alt = parse_statement(p);
@@ -2325,9 +2303,9 @@ static ASTNode *parse_statement(Parser *p) {
             } else if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "else")) {
                 consume(p);
                 skip_newlines(p);
-                /* `else if …` chains: attach the nested NODE_IF directly (not
-                   wrapped in a block) so codegen can emit `else if (…)` and the
-                   condition is skipped when the first branch was taken. */
+                 
+ 
+ 
                 if (check(p, TOK_IDENT) && (!strcmp(cur(p)->value, "if") ||
                                             !strcmp(cur(p)->value, "elif"))) {
                     ASTNode *alt = parse_statement(p);
@@ -2352,18 +2330,18 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* def name(args):Type { } or def name(args) -> Type { } - function declaration */
+         
         if (!strcmp(v, "def")) {
             return parse_def_func(p);
         }
 
-        /* print expr or print(expr) */
+         
         if (!strcmp(v, "print")) {
-            /* Only treat as print keyword if followed by ( or a non-assignment token */
+             
             TokenType next = peek_tok(p, 1)->type;
             if (next != TOK_ASSIGN && next != TOK_DOT && next != TOK_LBRACKET &&
                 !is_compound_assign(next)) {
-                consume(p); /* eat 'print' */
+                consume(p);  
                 ASTNode *n = node_new(NODE_PR, line);
                 if (check(p, TOK_LPAREN)) {
                     consume(p);
@@ -2381,9 +2359,9 @@ static ASTNode *parse_statement(Parser *p) {
             }
         }
 
-        /* return expr or return.
-           Bare `return` must not try to parse an expression before a
-           closing token: `if x { return }` on one line. */
+         
+ 
+ 
         if (!strcmp(v, "return")) {
             consume(p);
             ASTNode *n = node_new(NODE_RETURN, line);
@@ -2395,22 +2373,22 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* const Type name = expr - immutable declaration */
+         
         if (!strcmp(v, "const") &&
             (is_type_tok(peek_tok(p, 1)->type) || !strcmp(peek_tok(p, 1)->value ? peek_tok(p, 1)->value : "", "auto"))) {
-            consume(p); /* eat 'const' */
+            consume(p);  
             ASTNode *vd = parse_var_decl(p);
             vd->annot = lu_strdup("const");
             return vd;
         }
 
-        /* auto name = expr - type inference */
+         
         if (!strcmp(v, "auto")) {
             consume(p);
             ASTNode *n = node_new(NODE_VAR_DECL, line);
             n->type_name = lu_strdup("auto");
             if (check(p, TOK_IDENT)) { n->sval = lu_strdup(cur(p)->value); consume(p); }
-            /* optional template <T> */
+             
             if (match(p, TOK_LT)) {
                 char tbuf[128]; snprintf(tbuf, sizeof(tbuf), "%s", cur(p)->value ? cur(p)->value : "T");
                 consume(p);
@@ -2423,7 +2401,7 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* while cond { } - word-form loop */
+         
         if (!strcmp(v, "while")) {
             consume(p);
             ASTNode *n = node_new(NODE_LOOP_WHILE, line);
@@ -2447,18 +2425,18 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* for x in expr { } - word-form for-each loop */
+         
         if (!strcmp(v, "for")) {
             consume(p);
             ASTNode *n = node_new(NODE_LOOP_EACH, line);
-            /* item name */
+             
             ASTNode *item = node_new(NODE_IDENT, line);
             if (check(p, TOK_IDENT)) { item->sval = lu_strdup(cur(p)->value); consume(p); }
             node_list_add(&n->children, item);
-            /* expect 'in' */
+             
             if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "in")) consume(p);
             node_list_add(&n->children, parse_expr(p));
-            /* body */
+             
             skip_newlines(p);
             if (match(p, TOK_LBRACE)) {
                 ASTNode *body = node_new(NODE_PROGRAM, line);
@@ -2478,9 +2456,9 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* loop <count> { ... } - long form of Loop/<count> { ... }.
-           `loop` is only a keyword here when it is not being assigned to,
-           so existing code that uses it as a variable name still parses. */
+         
+ 
+ 
         if (!strcmp(v, "loop") && peek_tok(p, 1)->type != TOK_ASSIGN &&
             peek_tok(p, 1)->type != TOK_COLON) {
             consume(p);
@@ -2505,7 +2483,7 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* break - loop exit */
+         
         if (!strcmp(v, "break")) {
             consume(p);
             ASTNode *n = node_new(NODE_RETURN, line);
@@ -2513,7 +2491,7 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* continue - loop skip */
+         
         if (!strcmp(v, "continue")) {
             consume(p);
             ASTNode *n = node_new(NODE_RETURN, line);
@@ -2521,9 +2499,9 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* asm { ... } - inline-ассемблер (GCC basic asm, AT&T).
-           Текст сохраняется ДОСЛОВНО из исходника (лексер рвёт $2 и %rax),
-           строки склеиваются через \n\t в один __asm__ volatile("..."). */
+         
+ 
+ 
         if (!strcmp(v, "asm")) {
             consume(p);
             if (!match(p, TOK_LBRACE)) {
@@ -2545,49 +2523,49 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* defer statement - runs at scope exit.
-           Syntax: defer <expression statement>
-           Example: defer free(p)
-           Lowered to a cleanup-attribute variable that calls the
-           deferred expression at scope exit. */
+         
+ 
+ 
+ 
+ 
         if (!strcmp(v, "defer")) {
-            consume(p); /* eat 'defer' */
+            consume(p);  
             ASTNode *n = node_new(NODE_DEFER, line);
-            /* Parse the deferred statement (typically a function call). */
+             
             ASTNode *stmt = parse_statement(p);
             if (stmt) node_list_add(&n->children, stmt);
             return n;
         }
 
-        /* match expr { case val { ... } case _ { ... } } - pattern matching */
+         
         if (!strcmp(v, "match")) {
-            consume(p); /* eat 'match' */
+            consume(p);  
             ASTNode *n = node_new(NODE_MATCH, line);
-            /* The expression to match */
+             
             node_list_add(&n->children, parse_expr(p));
             skip_newlines(p);
-            /* Expect { */
+             
             if (!match(p, TOK_LBRACE)) return n;
             skip_newlines(p);
-            /* Parse cases */
+             
             while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
                 skip_newlines(p);
                 if (check(p, TOK_RBRACE)) break;
                 int pos_before = p->pos;
-                /* Expect 'case' */
+                 
                 if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "case")) {
-                    consume(p); /* eat 'case' */
+                    consume(p);  
                     ASTNode *case_node = node_new(NODE_PROGRAM, cur(p)->line);
-                    /* The case value: either '_' (default) or an expression */
+                     
                     if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "_")) {
-                        consume(p); /* eat '_' */
+                        consume(p);  
                         case_node->annot = lu_strdup("default");
                     } else {
                         case_node->annot = lu_strdup("case");
                         node_list_add(&case_node->children, parse_expr(p));
                     }
                     skip_newlines(p);
-                    /* Body { } */
+                     
                     if (match(p, TOK_LBRACE)) {
                         ASTNode *body = node_new(NODE_PROGRAM, cur(p)->line);
                         skip_newlines(p);
@@ -2605,7 +2583,7 @@ static ASTNode *parse_statement(Parser *p) {
                     }
                     node_list_add(&n->children, case_node);
                 } else {
-                    /* Not a 'case' keyword - skip to avoid infinite loop */
+                     
                     consume(p);
                 }
                 opt_newline(p);
@@ -2615,11 +2593,11 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* elif cond { } - checked before a generic identifier */
+         
         if (!strcmp(v, "elif")) {
-            /* Treat like If/ - parse_if expects to consume If/ or Elif/ */
+             
             consume(p);
-            /* Build an if node manually */
+             
             ASTNode *n = node_new(NODE_IF, line);
             node_list_add(&n->children, parse_expr(p));
             skip_newlines(p);
@@ -2637,7 +2615,7 @@ static ASTNode *parse_statement(Parser *p) {
                 match(p, TOK_RBRACE);
             }
             node_list_add(&n->children, then_body);
-            /* check for elif/else chain */
+             
             skip_newlines(p);
             if (check(p, TOK_IDENT) && (!strcmp(cur(p)->value, "elif"))) {
                 ASTNode *alt = parse_statement(p);
@@ -2645,9 +2623,9 @@ static ASTNode *parse_statement(Parser *p) {
             } else if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "else")) {
                 consume(p);
                 skip_newlines(p);
-                /* `else if …` chains: attach the nested NODE_IF directly (not
-                   wrapped in a block) so codegen can emit `else if (…)` and the
-                   condition is skipped when the first branch was taken. */
+                 
+ 
+ 
                 if (check(p, TOK_IDENT) && (!strcmp(cur(p)->value, "if") ||
                                             !strcmp(cur(p)->value, "elif"))) {
                     ASTNode *alt = parse_statement(p);
@@ -2672,12 +2650,12 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* else { } - standalone else branch */
+         
         if (!strcmp(v, "else")) {
             consume(p);
             skip_newlines(p);
-            /* A bare `else if …` (an if whose own else was consumed elsewhere)
-               is still an else-branch, not an unrelated statement. */
+             
+ 
             if (check(p, TOK_IDENT) && (!strcmp(cur(p)->value, "if") ||
                                         !strcmp(cur(p)->value, "elif"))) {
                 ASTNode *alt = parse_statement(p);
@@ -2699,20 +2677,20 @@ static ASTNode *parse_statement(Parser *p) {
             return else_body;
         }
 
-        /* chan <- value - channel send (Python/Go-style with arrow).
-           This is the documented syntax in the README; the legacy
-           `Send/chan <- value` form is also still supported via TOK_CHAN_SEND. */
+         
+ 
+ 
         if (peek_tok(p, 1)->type == TOK_LARROW) {
-            consume(p); /* eat channel name */
-            consume(p); /* eat <- */
+            consume(p);  
+            consume(p);  
             ASTNode *n = node_new(NODE_CHAN_SEND, line);
             n->sval = lu_strdup(v);
             node_list_add(&n->children, parse_expr(p));
             return n;
         }
 
-        /* C-style assignment: x = expr, obj.field = expr, arr[i] = expr,
-           and compound forms: x += expr, arr[i] <<= expr, etc. */
+         
+ 
         if (is_compound_assign(peek_tok(p, 1)->type) ||
             peek_tok(p, 1)->type == TOK_DOT ||
             peek_tok(p, 1)->type == TOK_PTR_ACCESS ||
@@ -2728,17 +2706,17 @@ static ASTNode *parse_statement(Parser *p) {
             if (is_assign) return parse_assignment_stmt(p);
         }
 
-        /* class / interface / impl / template as IDENT (lexer maps to TOK_IDENT for these) */
+         
         if (!strcmp(v,"class") || !strcmp(v,"interface") ||
             !strcmp(v,"impl")  || !strcmp(v,"template"))
             return parse_class(p);
 
-        /* new ClassName(...) - heap allocation */
+         
         if (!strcmp(v, "new")) {
             consume(p);
             ASTNode *n = node_new(NODE_NEW_EXPR, line);
-            n->sval = lu_strdup(cur(p)->value); consume(p); /* type name */
-            /* optional template arg <T> */
+            n->sval = lu_strdup(cur(p)->value); consume(p);  
+             
             if (check(p, TOK_LT)) {
                 consume(p);
                 n->annot = lu_strdup(cur(p)->value); consume(p);
@@ -2753,7 +2731,7 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* delete varname */
+         
         if (!strcmp(v, "delete")) {
             consume(p);
             ASTNode *n = node_new(NODE_DELETE_EXPR, line);
@@ -2761,12 +2739,12 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* obj;name.(attrs) - object declaration */
+         
         if (!strcmp(v, "obj")) {
             consume(p);
             ASTNode *n = node_new(NODE_OBJ_DECL, line);
             match(p, TOK_SEMICOLON);
-            n->sval = lu_strdup(cur(p)->value); consume(p); /* name */
+            n->sval = lu_strdup(cur(p)->value); consume(p);  
             if (check(p, TOK_DOT)) {
                 consume(p);
                 match(p, TOK_LPAREN);
@@ -2781,13 +2759,13 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* exp - standalone spawn/activate command */
+         
         if (!strcmp(v, "exp")) {
             consume(p);
             return node_new(NODE_EXP, line);
         }
 
-        /* cl --#qN / cl(target) - block call or object select */
+         
         if (!strcmp(v, "cl")) {
             consume(p);
             if (match(p, TOK_DEC)) {
@@ -2805,7 +2783,7 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* dam(value) - damage call */
+         
         if (!strcmp(v, "dam")) {
             consume(p);
             ASTNode *n = node_new(NODE_DAM_CALL, line);
@@ -2815,18 +2793,18 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* onl(snd --obj; #qN) - targeted conditional send */
+         
         if (!strcmp(v, "onl")) {
             consume(p);
             ASTNode *n = node_new(NODE_ONL_CALL, line);
             match(p, TOK_LPAREN);
-            /* parse inner: snd --obj; #qN */
+             
             while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
                 if (check(p, TOK_IDENT) && !strcmp(cur(p)->value, "snd")) {
-                    consume(p); /* snd */
-                    /* -- */
+                    consume(p);  
+                     
                     match(p, TOK_DEC);
-                    /* obj identifier */
+                     
                     ASTNode *target = node_new(NODE_IDENT, line);
                     target->sval = lu_strdup(cur(p)->value); consume(p);
                     node_list_add(&n->children, target);
@@ -2844,11 +2822,11 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* snd --#qN - conditional goto */
+         
         if (!strcmp(v, "snd")) {
             consume(p);
             ASTNode *n = node_new(NODE_SND_GOTO, line);
-            match(p, TOK_DEC); /* -- */
+            match(p, TOK_DEC);  
             if (check(p, TOK_BLOCK_ID)) {
                 char buf[32]; snprintf(buf, sizeof(buf), "_q%s", cur(p)->value);
                 n->sval = lu_strdup(buf); consume(p);
@@ -2858,20 +2836,20 @@ static ASTNode *parse_statement(Parser *p) {
             return n;
         }
 
-        /* this.field */
+         
         if (!strcmp(v, "this") || !strcmp(v, "super")) {
             ASTNode *n = node_new(NODE_THIS_EXPR, line);
             n->sval = lu_strdup(v); consume(p);
             return n;
         }
 
-        /* look ahead: if next non-ws is IDENT → var decl with user-defined type */
+         
         if (is_type_tok(peek_tok(p, 1)->type) || peek_tok(p, 1)->type == TOK_IDENT) {
-            /* possible user-type var decl: MyType varname = ... */
+             
             return parse_var_decl(p);
         }
-        /* otherwise expression statement. Bare function calls are statements;
-           explicit Pr/foo() is still parsed as NODE_PR and printed. */
+         
+ 
         ASTNode *expr = parse_expr(p);
         if (expr && expr->kind == NODE_FUNC_CALL) return expr;
         ASTNode *n = node_new(NODE_PR, line);
@@ -2879,16 +2857,16 @@ static ASTNode *parse_statement(Parser *p) {
     }
 
     default:
-        /* skip unknowns */
+         
         consume(p);
         return NULL;
     }
 }
 
 
-/* ---------------------------------------------
-   ENTRY POINT
-   --------------------------------------------- */
+ 
+ 
+ 
 ASTNode *parse(Token *tokens, int count) {
     Parser p = { tokens, count, 0 };
     ASTNode *root = node_new(NODE_PROGRAM, 0);
@@ -2899,7 +2877,7 @@ ASTNode *parse(Token *tokens, int count) {
         ASTNode *s = parse_statement(&p);
         if (s) node_list_add(&root->children, s);
         opt_newline(&p);
-        if (p.pos == pos_before) consume(&p); /* safety: never stall */
+        if (p.pos == pos_before) consume(&p);  
     }
     return root;
 }

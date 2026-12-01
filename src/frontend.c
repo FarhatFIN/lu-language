@@ -1,24 +1,4 @@
-/* frontend.c - public Lu syntax and type checking.
- *
- * The Lu surface is lowered to internal source text and handed to the
- * existing lexer/parser/semantic/codegen pipeline.  Both the native x86-64
- * backend and the C backend therefore accept Lu programs unchanged.
- *
- * Lowering notes:
- *   vid x: T = e     ->  var x: T = e          (immutability is checked here)
- *   set x = e        ->  x = e
- *   pack X { ... }   ->  struct X { bits: int } + shift/mask helpers
- *   f.lit            ->  __lu_pkget(f.bits, shift, width)
- *   dv(&x)           ->  (syscall(0, 0, &x, size) > 0)
- *   Pr(a, b)         ->  print(a, b)
- *   Del p            ->  Free/p
- *   match            ->  if/else chain over a temporary
- *   a in arr         ->  hoisted loop into a temporary bool
- *   for i in a..b    ->  counted loop with an explicit counter
- */
 
-/* readlink() lives behind the POSIX 2008 feature test macro, and realpath()
-   behind XSI; both must be set before the first system header. */
 #define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 
@@ -34,7 +14,6 @@
 #include <string.h>
 #include <unistd.h>
 
-/* --------------------------- tiny string buffer --------------------------- */
 
 typedef struct {
     char  *s;
@@ -114,7 +93,7 @@ static char *xstrndup(const char *s, size_t n)
     return p;
 }
 
-/* -------------------------------- types ---------------------------------- */
+
 
 enum {
     TY_BYTE = 1,
@@ -177,8 +156,8 @@ static int type_size(Type *t)
     case TY_PTR:  return 8;
     case TY_ARR:  return type_size(t->base) * t->count;
     default:
-        /* `float` is the C library's double: the tensor API returns it and
-           the internal layer maps it to double, so size it as 8 bytes. */
+         
+ 
         return (t->name && !strcmp(t->name, "float")) ? 8 : 4;
     }
 }
@@ -190,7 +169,7 @@ static int type_bits(Type *t)
     return type_size(t) * 8;
 }
 
-/* -------------------------------- tokens --------------------------------- */
+
 
 enum { TK_EOF = 0, TK_ID, TK_NUM, TK_STR, TK_PUNCT };
 
@@ -199,10 +178,10 @@ typedef struct {
     char      *text;
     long long  num;
     int        line, col;
-    const char *file;          /* source file the token came from */
+    const char *file;           
 } Tok;
 
-/* --------------------------- symbols / program --------------------------- */
+
 
 typedef struct { char *name; Type *ty; bool is_vid; bool freed; } Var;
 
@@ -239,11 +218,11 @@ typedef struct {
     int out_line;
     Buf pre;
     int depth;
-    int blk_nloc[256];          /* nloc at each open block, restored on close */
+    int blk_nloc[256];           
 
     bool scan;
     bool failed;
-    bool tensor_lib;            /* `incl <tensor.h>` was seen */
+    bool tensor_lib;             
     char err[512];
 
     Var *glob; int nglob, cglob;
@@ -254,34 +233,33 @@ typedef struct {
     Pack   *pks; int npk, cpk;
 
     int  tmp;
-    int  last_bit_width;   /* width when the last expression was a pack field */
+    int  last_bit_width;    
     bool last_was_strlit;
     bool last_was_literal;
 
-    /* files pulled in with `incl <...>` (absolute paths, included once) */
+     
     char **inc;
     int    ninc, cinc;
 
-    /* resolved include paths kept alive for the whole transpile: every token
-       spliced from an included file points its `file` field into one of these */
+     
+ 
     char **paths;
     int    npaths, cpaths;
 
-    /* loop contexts: 0 = normal, 1 = range-for with an explicit counter */
+     
     int   loop_kind[64];
     char *loop_inc[64];
     int   nloop;
 
-    /* struct whose method body is being emitted; private fields are visible
-       only while this is the struct that declares them */
+     
+ 
     Struct *cur_struct;
 
-    /* result type of the function whose body is being emitted, so `ret` can
-       be checked against it */
+
     Type *cur_ret;
 } Frontend;
 
-/* ------------------------------- utilities ------------------------------- */
+
 
 static void verr_at(Frontend *v, const char *file, int line, const char *fmt, ...)
 {
@@ -506,10 +484,10 @@ static Pack *pack_of(Frontend *v, Type *t)
     return NULL;
 }
 
-/* A field is visible outside its struct only when declared `pub`.  The check
-   runs in the emit pass, because the scan pass skips function bodies; while a
-   method body is emitted, `cur_struct` names the struct that may see its own
-   private fields. */
+ 
+ 
+ 
+ 
 static void check_field_visible(Frontend *v, Struct *s, Field *f, int line)
 {
     if (!f->is_pub && v->cur_struct != s)
@@ -517,7 +495,7 @@ static void check_field_visible(Frontend *v, Struct *s, Field *f, int line)
              f->name, s->name);
 }
 
-/* ----------------------------- lexer ------------------------------------- */
+ 
 
 static void add_tok(Frontend *v, int kind, char *text, long long num, int line, int col)
 {
@@ -673,7 +651,7 @@ static void lex_all(Frontend *v, const char *src)
     add_tok(v, TK_EOF, xstrdup(""), 0, line, col);
 }
 
-/* --------------------------- output helpers ------------------------------ */
+ 
 
 static void nl(Frontend *v)
 {
@@ -741,11 +719,11 @@ static void close_block(Frontend *v)
     expect_p(v, "}");
 }
 
-/* A block with no matching source brace.  Range-for lowering needs one so the
-   synthesised `__lu_stN`, loop variable and `__lu_enN` do not leak into the
-   enclosing function: two `for i in 0..n` loops would otherwise emit the same
-   C name twice.  The braces come from the lowering, not from the input, so the
-   token-consuming open_block/close_block cannot be used. */
+ 
+ 
+ 
+ 
+ 
 static void open_scope(Frontend *v, int line)
 {
     if (v->failed) return;
@@ -768,9 +746,9 @@ static void close_scope(Frontend *v)
 
 static bool stmt(Frontend *v);
 
-/* True when control cannot fall out of the statement list.  Statements after
-   a guaranteed return are still parsed, but cannot make the block return
-   again. */
+ 
+ 
+ 
 static bool body(Frontend *v)
 {
     bool reachable = true;
@@ -780,7 +758,7 @@ static bool body(Frontend *v)
     }
     return !reachable;
 }
-/* ------------------------- type parsing --------------------------------- */
+ 
 
 static Type *parse_type(Frontend *v);
 
@@ -796,7 +774,7 @@ static Type *parse_type_atom(Frontend *v)
     if (!strcmp(t->text, "void"))  return &ty_void;
     if (v->tensor_lib && !strcmp(t->text, "Tensor"))
         return mk_type(TY_NAMED, "Tensor", NULL, 0);
-    /* `float` is the C double that tensor_get/sum and friends return. */
+     
     if (v->tensor_lib && !strcmp(t->text, "float"))
         return mk_type(TY_NAMED, "float", NULL, 0);
     if (!strcmp(t->text, "Tensor")) {
@@ -835,7 +813,7 @@ static Type *parse_type(Frontend *v)
     return t;
 }
 
-/* ------------------------- expression emission --------------------------- */
+ 
 
 static Type *expr(Frontend *v, Buf *b);
 static Type *unary(Frontend *v, Buf *b);
@@ -910,8 +888,8 @@ static void require_bool(Frontend *v, Type *t, int line)
         verr(v, line, "condition must be bool, found %s", kind_name(t->kind));
 }
 
-/* Parse `( a, b, ... )` and append the argument list.  Returns false when
-   the callee does not accept that many arguments. */
+ 
+ 
 static void call_args(Frontend *v, Buf *out, Fn *f, int line, int skip)
 {
     Buf args;
@@ -943,12 +921,12 @@ static void call_args(Frontend *v, Buf *out, Fn *f, int line, int skip)
     free(args.s);
 }
 
-/* Read the `&x` inside dv(&x). */
+ 
 static Type *dv_expr(Frontend *v, Buf *b)
 {
     Type *t = &ty_int;
     int line = cur(v)->line;
-    adv(v); /* dv */
+    adv(v);  
     expect_p(v, "(");
     if (!at_p(v, "&")) {
         verr(v, line, "dv expects a reference, e.g. dv(&x)");
@@ -1002,9 +980,9 @@ static Type *primary(Frontend *v, Buf *b)
     if (tk->kind == TK_PUNCT && !strcmp(tk->text, "(")) {
         Type *t;
         adv(v);
-        /* No parentheses in the output: the internal parser reads `(name)` as a
-           C-style cast to a type called `name`.  Every operator already
-           parenthesises itself, so dropping them is safe. */
+         
+ 
+ 
         t = expr(v, b);
         expect_p(v, ")");
         return t;
@@ -1024,7 +1002,7 @@ static Type *primary(Frontend *v, Buf *b)
             !strcmp(peek(v, 1)->text, "("))
             return dv_expr(v, b);
 
-        /* explicit conversions: int(x), byte(x), int64(x), bool(x) */
+         
         if ((!strcmp(s, "int") || !strcmp(s, "byte") || !strcmp(s, "int64") ||
              !strcmp(s, "bool")) &&
             peek(v, 1)->kind == TK_PUNCT && !strcmp(peek(v, 1)->text, "(")) {
@@ -1053,7 +1031,7 @@ static Type *primary(Frontend *v, Buf *b)
             verr(v, tk->line,
                  "Alloc(n) may only initialise a pointer declaration");
 
-        /* syscall(nr, args...) - forwarded to the backend untouched */
+         
         if (!strcmp(s, "syscall") && peek(v, 1)->kind == TK_PUNCT &&
             !strcmp(peek(v, 1)->text, "(")) {
             int n = 0;
@@ -1076,9 +1054,9 @@ static Type *primary(Frontend *v, Buf *b)
             return &ty_int;
         }
 
-        /* tensor.h is a C library. the front-end knows its signatures from the same
-           table the shared pipeline uses, so return types and arity are checked
-           here and the calls reach the C backend unchanged. */
+         
+ 
+ 
         if (!strncmp(s, "tensor_", 7) &&
             peek(v, 1)->kind == TK_PUNCT && !strcmp(peek(v, 1)->text, "(")) {
             const LibraryFunction *fn = v->tensor_lib ? tensor_function(s) : NULL;
@@ -1189,7 +1167,7 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
             st = struct_of(v, t);
             pk = pack_of(v, t);
 
-            /* method call? */
+             
             if (peek(v, 0)->kind == TK_PUNCT && !strcmp(peek(v, 0)->text, "(")) {
                 Fn *m;
                 Buf base, call, args;
@@ -1278,7 +1256,7 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
                 continue;
             }
 
-            /* fall back to a plain field access */
+             
             buf_puts(b, arrow ? "->" : ".");
             buf_puts(b, ft->text);
             t = &ty_int;
@@ -1329,10 +1307,10 @@ static Type *unary(Frontend *v, Buf *b)
 
 static int prec_of(Frontend *v, Tok *t)
 {
-    /* `in` is contextual: between operands on one source line it is the
-       membership operator; at the start of a later line it may name the
-       Uios input stream (`in >> value`).  The surface lexer deliberately
-       omits newline tokens, so use token locations to preserve that boundary. */
+     
+ 
+ 
+ 
     if (t->kind == TK_ID && !strcmp(t->text, "in")) {
         return v->pos > 0 && v->tk[v->pos - 1].line == t->line ? 3 : 0;
     }
@@ -1349,8 +1327,8 @@ static int prec_of(Frontend *v, Tok *t)
     return 0;
 }
 
-/* Suffix used to pick the `put_<suffix>` / `get_<suffix>` method of a
-   stream struct for a value of type `t`. */
+ 
+ 
 static const char *stream_suffix(Type *t)
 {
     switch (t->kind) {
@@ -1365,8 +1343,8 @@ static const char *stream_suffix(Type *t)
     }
 }
 
-/* True when tokens [from, to) spell a place expression: name, name.f and
-   name[i] chains.  `>>` needs one, because it hands out an address. */
+ 
+ 
 static bool is_place_tokens(Frontend *v, int from, int to)
 {
     int i = from;
@@ -1397,7 +1375,7 @@ static bool is_place_tokens(Frontend *v, int from, int to)
 
 static Type *binary(Frontend *v, Buf *b, int minp);
 
-/* `lhs in rhs` */
+ 
 static Type *membership(Frontend *v, Buf *b, size_t start, Type *lhs)
 {
     Buf lhs_text;
@@ -1514,8 +1492,8 @@ static Type *binary(Frontend *v, Buf *b, int minp)
         rt = binary(v, &rhs, p + 1);
         rtok1 = v->pos;
 
-        /* `stream << value` / `stream >> place` call the stream's
-           put_<kind> / get_<kind> method; anything numeric stays a shift. */
+         
+ 
         if (!strcmp(op, "<<") || !strcmp(op, ">>")) {
             bool    write = !strcmp(op, "<<");
             Struct *st = struct_of(v, lhs);
@@ -1650,7 +1628,7 @@ static Type *binary(Frontend *v, Buf *b, int minp)
 
 static Type *expr(Frontend *v, Buf *b) { return binary(v, b, 1); }
 
-/* ---------------------------- statements --------------------------------- */
+ 
 
 static void parse_bind(Frontend *v);
 static void parse_set(Frontend *v);
@@ -1741,11 +1719,11 @@ static bool stmt(Frontend *v)
     return false;
 }
 
-/* array literal: [ e1, e2, ... ] */
+ 
 static void parse_array_literal(Frontend *v, int line, const char *name, Type *ty)
 {
     int idx = 0;
-    adv(v); /* [ */
+    adv(v);  
     while (!v->failed && !at_p(v, "]")) {
         Buf one, out;
         Type *et;
@@ -1870,7 +1848,7 @@ typedef struct {
     Buf   text;
     char *pack_base;
     int   pack_shift, pack_width;
-    int   subs;                 /* number of [..] / .field steps */
+    int   subs;                  
     Type *pack_type;
     Type *ty;
     Var  *var;
@@ -1969,7 +1947,7 @@ static void parse_set(Frontend *v)
     int   line = cur(v)->line;
     Place pl;
 
-    adv(v); /* set */
+    adv(v);  
     parse_place(v, &pl);
     if (v->failed) { free(pl.text.s); free(pl.pack_base); return; }
 
@@ -2050,8 +2028,8 @@ static bool parse_if(Frontend *v)
 
     while (!v->failed && at_p(v, "}") &&
            peek(v, 1)->kind == TK_ID && !strcmp(peek(v, 1)->text, "else")) {
-        close_block(v);                    /* emits '}' and eats it */
-        adv(v);                            /* else */
+        close_block(v);                     
+        adv(v);                             
         if (at_id(v, "if")) {
             int l2 = cur(v)->line;
             Buf c2, h2;
@@ -2142,7 +2120,7 @@ static void parse_for(Frontend *v)
     Buf first;
     Type *ft;
 
-    adv(v); /* for */
+    adv(v);  
     var = expect_id(v, "a loop variable");
     if (v->failed) return;
     if (!at_id(v, "in")) {
@@ -2211,7 +2189,7 @@ static void parse_for(Frontend *v)
         return;
     }
 
-    /* for x in array */
+     
     if (ft->kind != TY_ARR) {
         verr(v, line, "for-in needs an array or a range");
         free(first.s);
@@ -2247,7 +2225,7 @@ static bool parse_match(Frontend *v)
     Type *vt;
 
     memset(&val, 0, sizeof val);
-    adv(v); /* match */
+    adv(v);  
     vt = expr(v, &val);
     if (v->failed) { free(val.s); return false; }
 
@@ -2388,8 +2366,8 @@ static void parse_pr(Frontend *v)
                 strchr(one.s ? one.s : "", '%') &&
                 (strstr(one.s, "%d") || strstr(one.s, "%s") ||
                  strstr(one.s, "%x") || strstr(one.s, "%u"))) {
-                /* the second argument contains a format spec but the first
-                   was a literal string: reject format strings */
+                 
+ 
             }
             buf_puts(&b, ", ");
         }
@@ -2402,10 +2380,10 @@ static void parse_pr(Frontend *v)
     expect_p(v, ")");
     if (n == 0) buf_puts(&b, "\"\"");
 
-    /* reject printf-style usage: a leading literal string with a % specifier
-       and more than one argument */
+     
+ 
     if (n > 1 && first_is_str) {
-        /* the first argument text lives at the start of b after "print(" */
+         
         const char *p = b.s ? strchr(b.s, '(') : NULL;
         if (p && strchr(p, '%')) {
             verr(v, line,
@@ -2478,7 +2456,7 @@ static void parse_memcpy(Frontend *v)
     free(b.s); free(a1.s); free(a2.s); free(a3.s);
 }
 
-/* --------------------------- declarations ------------------------------- */
+ 
 
 static void parse_block_raw(Frontend *v)
 {
@@ -2494,7 +2472,7 @@ static void parse_block_raw(Frontend *v)
     } while (depth > 0 && cur(v)->kind != TK_EOF);
 }
 
-/* --------------------------- include files ------------------------------- */
+ 
 
 static bool file_readable(const char *p)
 {
@@ -2551,9 +2529,9 @@ static char *exe_dir(void)
     return path_dir(buf);
 }
 
-/* Look for `name` (with .lu appended when no extension is given) next to the
-   including file, then in ./include, ../include, $LU_INCLUDE and finally
-   next to the compiler binary.  Returns a malloc'd path or NULL. */
+ 
+ 
+ 
 static char *resolve_include(const char *from_file, const char *main_path,
                              const char *name)
 {
@@ -2628,9 +2606,9 @@ static void remember_include(Frontend *v, const char *path)
     v->inc[v->ninc++] = xstrdup(path);
 }
 
-/* Include-once has to compare the same file reached by different spellings
-   (`<lib>` vs `<./lib>`), or a diamond include becomes a duplicate
-   definition.  The resolved spelling is still what diagnostics show. */
+ 
+ 
+ 
 static char *canonical_path(const char *p)
 {
     char buf[PATH_MAX];
@@ -2638,8 +2616,8 @@ static char *canonical_path(const char *p)
     return xstrdup(p);
 }
 
-/* Tokens spliced from an included file keep a pointer to its path; the path
-   must outlive the token stream, not just the parse_include call. */
+ 
+ 
 static void own_path(Frontend *v, char *p)
 {
     if (v->npaths == v->cpaths) {
@@ -2649,8 +2627,8 @@ static void own_path(Frontend *v, char *p)
     v->paths[v->npaths++] = p;
 }
 
-/* Insert `n` tokens starting at base[off] just after `incl <...>`; the
-   whole array `base` is taken over (and released) by this call. */
+ 
+ 
 static void splice_tokens(Frontend *v, Tok *base, int off, int n)
 {
     if (n > 0) {
@@ -2691,11 +2669,11 @@ static void parse_include(Frontend *v)
     }
     if (v->failed) { free(path.s); return; }
 
-    /* the std/ namespace is provided by the compiler itself */
+     
     if (!strncmp(path.s ? path.s : "", "std/", 4)) { free(path.s); return; }
 
-    /* C headers are not Lu source: pass the directive through to the internal text
-       instead of splicing the header into the token stream. */
+     
+ 
     if (!strcmp(path.s ? path.s : "", "tensor.h")) {
         v->tensor_lib = true;
         if (!v->scan) {
@@ -2709,8 +2687,8 @@ static void parse_include(Frontend *v)
         return;
     }
 
-    /* pass 1 pulls the file in once; pass 2 walks the tokens already spliced
-       into the stream, so the directive itself only needs to be skipped. */
+     
+ 
     if (v->scan) {
         char *full = resolve_include(from, v->path, path.s ? path.s : "");
         if (!full) {
@@ -2740,7 +2718,7 @@ static void parse_include(Frontend *v)
 
                     {
                         Tok *add   = v->tk;
-                        int  nadd  = v->nt - 1;   /* keep the main file's EOF */
+                        int  nadd  = v->nt - 1;    
 
                         v->tk = save_tk;
                         v->nt = save_nt;
@@ -2755,7 +2733,7 @@ static void parse_include(Frontend *v)
                     }
                     remember_include(v, key);
                     free(key);
-                    /* spliced tokens name this file in diagnostics */
+                     
                     own_path(v, full);
                 }
             }
@@ -2787,7 +2765,7 @@ static void parse_struct(Frontend *v)
     Tok *nt;
     Struct *s;
 
-    adv(v); /* struct */
+    adv(v);  
     nt = expect_id(v, "a struct name");
     if (v->failed) return;
     s = v->scan ? new_struct(v, nt->text) : find_struct(v, nt->text);
@@ -2796,7 +2774,7 @@ static void parse_struct(Frontend *v)
 
     while (!v->failed && !at_p(v, "}") && cur(v)->kind != TK_EOF) {
         if (at_id(v, "fn")) {
-            /* method signature */
+             
             Tok *mstart = cur(v);
             Tok *mn;
             Fn  *m;
@@ -2817,7 +2795,7 @@ static void parse_struct(Frontend *v)
                 m = struct_method(s, mn->text);
                 if (!m) { verr(v, mn->line, "internal: method not scanned"); return; }
             }
-            if (!v->scan) m->np = 0;   /* re-scan of the same signature */
+            if (!v->scan) m->np = 0;    
             expect_p(v, "(");
             while (!at_p(v, ")")) {
                 Tok *pn = expect_id(v, "a parameter name");
@@ -2839,7 +2817,7 @@ static void parse_struct(Frontend *v)
             if (!at_p(v, "{")) m->ret = parse_type(v);
             if (v->scan) { parse_block_raw(v); continue; }
 
-            /* emit */
+             
             {
                 Buf head;
                 int i;
@@ -2920,7 +2898,7 @@ static void parse_pack(Frontend *v)
     Tok *unit, *nt;
     Pack *pk;
 
-    adv(v); /* pack */
+    adv(v);  
     unit = expect_id(v, "a storage unit (byte)");
     (void)unit;
     nt = expect_id(v, "a pack name");
@@ -3001,7 +2979,7 @@ static void parse_fn(Frontend *v)
     Fn  *f;
     int  i;
 
-    adv(v); /* fn */
+    adv(v);  
     nt = expect_id(v, "a function name");
     if (v->failed) return;
 
@@ -3012,7 +2990,7 @@ static void parse_fn(Frontend *v)
         if (!f) { verr(v, line, "internal: function not scanned"); return; }
     }
 
-    if (!v->scan) f->np = 0;   /* re-scan of the same signature */
+    if (!v->scan) f->np = 0;    
 
     expect_p(v, "(");
     while (!v->failed && !at_p(v, ")")) {
@@ -3075,7 +3053,7 @@ static void parse_fn(Frontend *v)
     }
 }
 
-/* --------------------------- program ------------------------------------- */
+ 
 
 static void parse_global(Frontend *v)
 {
@@ -3143,7 +3121,7 @@ static void parse_program(Frontend *v)
     }
 }
 
-/* --------------------------- prelude ------------------------------------- */
+ 
 
 static const char *LU_PRELUDE =
     "\n"
@@ -3182,7 +3160,7 @@ static const char *LU_PRELUDE =
     "    print(buf)\n"
     "}\n";
 
-/* --------------------------- entry point --------------------------------- */
+ 
 
 static void free_include_state(Frontend *v)
 {
@@ -3215,12 +3193,12 @@ char *lu_lower(const char *path, const char *src, char *err, size_t errcap)
 
     v.pos = 0;
 
-    /* pass 1: signatures */
+     
     v.scan = true;
     parse_program(&v);
     if (v.failed) goto fail;
 
-    /* pass 2: emit */
+     
     v.scan     = false;
     v.pos      = 0;
     v.out_line = 1;

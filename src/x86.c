@@ -1,29 +1,29 @@
-/* ==================================================================
-   x86.c - native x86-64 backend for Lu
+ 
+ 
 
-   Lowers the Lu AST straight to machine code and writes a static
-   ELF64 executable for Linux. No libc, no gcc, no assembler, no
-   linker: instruction bytes are emitted directly, the runtime is
-   written in Lu itself (see the prelude below) and talks to the
-   kernel through raw syscalls.
+ 
+ 
+ 
+ 
+ 
 
-   Scope: the low-level core of the language. Classes, generics,
-   floats, f-strings with runtime parts, X11 and tensors still go
-   through the C backend (`luc -c`).
-   ================================================================== */
+ 
+ 
+ 
+ 
 
 #include "x86.h"
 #include <stdarg.h>
 #include <sys/stat.h>
 
 #if defined(__SIZEOF_INT128__)
-/* The constant-divisor magic needs a 128-bit intermediate. */
+ 
 __extension__ typedef unsigned __int128 u128;
 #endif
 
-/* ---------------------------------------------
-   Layout constants
-   --------------------------------------------- */
+ 
+ 
+ 
 #define XV_PAGE       4096
 #define XV_BASE       0x400000ULL
 #define XV_CODE_OFF   0x1000
@@ -33,9 +33,9 @@ __extension__ typedef unsigned __int128 u128;
 #define XV_MAX_FIX    65536
 #define XV_MAX_ERR    20
 
-/* ---------------------------------------------
-   Growable byte buffer
-   --------------------------------------------- */
+ 
+ 
+ 
 typedef struct { unsigned char *p; int len, cap; } Buf;
 
 static void buf_put(Buf *b, const void *d, int n) {
@@ -55,9 +55,9 @@ static void buf_u8(Buf *b, int v)  { unsigned char c = (unsigned char)v; buf_put
 static void buf_i32(Buf *b, int32_t v) { buf_put(b, &v, 4); }
 static void buf_i64(Buf *b, int64_t v) { buf_put(b, &v, 8); }
 
-/* ---------------------------------------------
-   Types
-   --------------------------------------------- */
+ 
+ 
+ 
 typedef enum {
     TY_VOID, TY_INT, TY_I64, TY_BYTE, TY_BOOL, TY_STR, TY_PTR, TY_STRUCT, TY_FLOAT
 } TyKind;
@@ -68,13 +68,13 @@ typedef struct {
     char  name[64];
     int   off;
     Type *ty;
-    int   count;      /* >0: inline array field */
+    int   count;       
 } Field;
 
 struct Type {
     TyKind kind;
     int    size;
-    Type  *base;      /* pointee / element type */
+    Type  *base;       
     char   name[64];
     int    nfields;
     Field  fields[32];
@@ -111,9 +111,9 @@ static Type *mk_ptr(Type *base) {
     t->kind = TY_PTR;
     t->size = 8;
     t->base = base;
-    /* Type names are display-only. Truncate the pointee rather than the
-       trailing '*', so a deep pointer chain still reads as a pointer in
-       diagnostics instead of silently losing its marker. */
+     
+ 
+ 
     {
         const char *inner = base ? base->name : "void";
         size_t n = strlen(inner);
@@ -125,17 +125,17 @@ static Type *mk_ptr(Type *base) {
     return t;
 }
 
-/* ---------------------------------------------
-   Symbols
-   --------------------------------------------- */
+ 
+ 
+ 
 typedef struct {
     char  name[128];
-    Type *ty;        /* value type; for arrays the element type */
+    Type *ty;         
     bool  is_array;
     int   count;
-    int   off;       /* local: rbp-off; global: data offset */
+    int   off;        
     bool  global;
-    int   reg;       /* 0 = memory; else a callee-saved x86 register */
+    int   reg;        
 } Var;
 
 #define XV_MAX_VAR 2048
@@ -163,9 +163,9 @@ typedef struct { char name[64]; int64_t val; } EnumConst;
 static EnumConst g_enums[256];
 static int g_nenums;
 
-/* ---------------------------------------------
-   Codegen state
-   --------------------------------------------- */
+ 
+ 
+ 
 typedef struct {
     Buf code, data;
 
@@ -176,8 +176,8 @@ typedef struct {
     int  ncfix;
     struct { int at, doff; } dfix[XV_MAX_FIX];
     int  ndfix;
-    /* data -> data fixups: patch an 8-byte slot inside .data with the
-       absolute address of another .data offset (global pointer initialisers) */
+     
+ 
     struct { int at, doff; } gdfix[XV_MAX_FIX];
     int  ngdfix;
 
@@ -192,9 +192,9 @@ typedef struct {
     const char *src;
 } X;
 
-/* ---------------------------------------------
-   Diagnostics
-   --------------------------------------------- */
+ 
+ 
+ 
 static void xfail(X *x, int line, const char *fmt, ...) {
     x->failed = true;
     if (x->nerr >= XV_MAX_ERR) return;
@@ -210,23 +210,23 @@ static void xfail(X *x, int line, const char *fmt, ...) {
                         "use `luc -c` for the full language)\n");
 }
 
-/* ---------------------------------------------
-   Instruction encoder
-   --------------------------------------------- */
+ 
+ 
+ 
 static void e8(X *x, int v)  { buf_u8(&x->code, v); }
 static void e32(X *x, int32_t v) { buf_i32(&x->code, v); }
 static void e64(X *x, int64_t v) { buf_i64(&x->code, v); }
 
-/* REX with W=1 forced */
+ 
 static void rex_w(X *x, int r, int b) {
     e8(x, 0x48 | ((r & 8) ? 4 : 0) | ((b & 8) ? 1 : 0));
 }
-/* REX only when a high register is used */
+ 
 static void rex_nw(X *x, int r, int b) {
     int v = 0x40 | ((r & 8) ? 4 : 0) | ((b & 8) ? 1 : 0);
     if (v != 0x40) e8(x, v);
 }
-/* mod=10, rm=base, disp32 */
+ 
 static void modrm_mem(X *x, int reg, int base, int disp) {
     e8(x, 0x80 | ((reg & 7) << 3) | (base & 7));
     e32(x, disp);
@@ -235,7 +235,7 @@ static void modrm_rr(X *x, int reg, int rm) {
     e8(x, 0xC0 | ((reg & 7) << 3) | (rm & 7));
 }
 
-/* mov rax, imm64 */
+ 
 static void i_mov_rax_imm(X *x, int64_t v) {
     if (v >= -2147483648LL && v <= 2147483647LL) {
         e8(x, 0x48); e8(x, 0xC7); e8(x, 0xC0); e32(x, (int32_t)v);
@@ -243,7 +243,7 @@ static void i_mov_rax_imm(X *x, int64_t v) {
         e8(x, 0x48); e8(x, 0xB8); e64(x, v);
     }
 }
-/* mov r64, imm32 (sign-extended) */
+ 
 static void i_mov_reg_imm(X *x, int reg, int64_t v) {
     if (reg == 0) { i_mov_rax_imm(x, v); return; }
     rex_w(x, 0, reg);
@@ -251,37 +251,37 @@ static void i_mov_reg_imm(X *x, int reg, int64_t v) {
     modrm_rr(x, 0, reg);
     e32(x, (int32_t)v);
 }
-/* mov dst, src (64-bit) */
+ 
 static void i_mov_reg_reg(X *x, int dst, int src) {
     rex_w(x, src, dst);
     e8(x, 0x89);
     modrm_rr(x, src, dst);
 }
-/* mov reg, [rbp+disp] */
+ 
 static void i_mov_reg_mem(X *x, int reg, int disp) {
     rex_w(x, reg, 5);
     e8(x, 0x8B);
     modrm_mem(x, reg, 5, disp);
 }
-/* mov [rbp+disp], reg */
+ 
 static void i_mov_mem_reg(X *x, int disp, int reg) {
     rex_w(x, reg, 5);
     e8(x, 0x89);
     modrm_mem(x, reg, 5, disp);
 }
-/* lea reg, [rbp-off]
+ 
 
-   Local variables and arrays are addressed by their positive distance
-   below rbp; these helpers flip it to the negative displacement the
-   instruction actually encodes. Temporaries use their own negative
-   displacements directly through i_mov_reg_mem/i_mov_mem_reg. */
+ 
+ 
+ 
+ 
 static void i_lea_mem(X *x, int reg, int disp) {
     rex_w(x, reg, 5);
     e8(x, 0x8D);
     modrm_mem(x, reg, 5, -disp);
 }
 
-/* typed load: rax = [rbp-off] */
+ 
 static void i_load_slot(X *x, int disp, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x0F); e8(x, 0xB6); modrm_mem(x, 0, 5, -disp);
@@ -291,7 +291,7 @@ static void i_load_slot(X *x, int disp, Type *t) {
         rex_w(x, 0, 5); e8(x, 0x63); modrm_mem(x, 0, 5, -disp);
     }
 }
-/* typed store: [rbp-off] = rax (byte/bool widened to 32 bits) */
+ 
 static void i_store_slot(X *x, int disp, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x89); modrm_mem(x, 0, 5, -disp);
@@ -301,7 +301,7 @@ static void i_store_slot(X *x, int disp, Type *t) {
         e8(x, 0x89); modrm_mem(x, 0, 5, -disp);
     }
 }
-/* typed store from an arbitrary register */
+ 
 static void i_store_slot_reg(X *x, int disp, Type *t, int reg) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE || t->size == 4) {
         rex_nw(x, reg, 5);
@@ -313,7 +313,7 @@ static void i_store_slot_reg(X *x, int disp, Type *t, int reg) {
         modrm_mem(x, reg, 5, -disp);
     }
 }
-/* typed load into an arbitrary register: reg = [rbp-off] */
+ 
 static void i_load_slot_reg(X *x, int reg, int disp, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         rex_nw(x, reg, 5);
@@ -325,7 +325,7 @@ static void i_load_slot_reg(X *x, int reg, int disp, Type *t) {
     }
 }
 
-/* rax = [rax] with the given element type */
+ 
 static void i_load_at_rax(X *x, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x0F); e8(x, 0xB6); e8(x, 0x00);
@@ -335,7 +335,7 @@ static void i_load_at_rax(X *x, Type *t) {
         e8(x, 0x48); e8(x, 0x63); e8(x, 0x00);
     }
 }
-/* [rcx] = rax */
+ 
 static void i_store_at_rcx(X *x, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x88); e8(x, 0x01);
@@ -346,7 +346,7 @@ static void i_store_at_rcx(X *x, Type *t) {
     }
 }
 
-/* arithmetic rax ← rax OP rcx */
+ 
 static void i_add(X *x)  { e8(x, 0x48); e8(x, 0x01); e8(x, 0xC8); }
 static void i_sub(X *x)  { e8(x, 0x48); e8(x, 0x29); e8(x, 0xC8); }
 static void i_imul(X *x) { e8(x, 0x48); e8(x, 0x0F); e8(x, 0xAF); e8(x, 0xC1); }
@@ -357,16 +357,16 @@ static void i_neg(X *x)  { e8(x, 0x48); e8(x, 0xF7); e8(x, 0xD8); }
 static void i_not(X *x)  { e8(x, 0x48); e8(x, 0xF7); e8(x, 0xD0); }
 static void i_dec_rax(X *x) { e8(x, 0x48); e8(x, 0xFF); e8(x, 0xC8); }
 static void i_test_rax(X *x) { e8(x, 0x48); e8(x, 0x85); e8(x, 0xC0); }
-/* rax = rax / rcx, rax = rax % rcx */
+ 
 static void i_idiv(X *x) { e8(x, 0x48); e8(x, 0x99); e8(x, 0x48); e8(x, 0xF7); e8(x, 0xF9); }
 static void i_mod_rax(X *x) { e8(x, 0x48); e8(x, 0x89); e8(x, 0xD0); }
-/* shifts, count in cl */
+ 
 static void i_shl(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE0); }
 static void i_sar(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xF8); }
 static void i_shr(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE8); }
-/* `cmp rax, rcx` - flags reflect `rax OP rcx`, i.e. `lhs OP rhs` given the
-   convention that lhs lives in rax and rhs in rcx. Keep the operand order
-   this way round: swapping it inverts every signed relational operator. */
+ 
+ 
+ 
 static void i_cmp_rax_rcx(X *x) { e8(x, 0x48); e8(x, 0x39); e8(x, 0xC8); }
 static void i_setcc(X *x, int cc) {
     e8(x, 0x0F); e8(x, 0x90 | cc); e8(x, 0xC0);
@@ -375,8 +375,8 @@ static void i_setcc(X *x, int cc) {
 static void i_movzx_rax_al(X *x) { e8(x, 0x0F); e8(x, 0xB6); e8(x, 0xC0); }
 static void i_movsxd_rax_eax(X *x) { e8(x, 0x48); e8(x, 0x63); e8(x, 0xC0); }
 
-/* rax ← rax OP imm. The immediate forms keep one-operand expressions such
-   as `i + 1` from round-tripping through rcx. */
+ 
+ 
 static bool imm32_ok(int64_t v) { return v >= -2147483648LL && v <= 2147483647LL; }
 static bool imm8_ok(int64_t v)  { return v >= -128 && v <= 127; }
 
@@ -394,7 +394,7 @@ static void i_or_rax_imm(X *x, int64_t v)  { i_alu_rax_imm(x, 1, 0x0D, v); }
 static void i_xor_rax_imm(X *x, int64_t v) { i_alu_rax_imm(x, 6, 0x35, v); }
 static void i_cmp_rax_imm(X *x, int64_t v) { i_alu_rax_imm(x, 7, 0x3D, v); }
 
-/* imul rax, rax, imm */
+ 
 static void i_imul_rax_imm(X *x, int64_t v) {
     if (imm8_ok(v)) {
         e8(x, 0x48); e8(x, 0x6B); e8(x, 0xC0); e8(x, (int)(v & 0xFF));
@@ -402,7 +402,7 @@ static void i_imul_rax_imm(X *x, int64_t v) {
         e8(x, 0x48); e8(x, 0x69); e8(x, 0xC0); e32(x, (int32_t)v);
     }
 }
-/* shift by an immediate: /4 shl, /5 shr, /7 sar */
+ 
 static void i_shift_rax_imm(X *x, int digit, int64_t v) {
     e8(x, 0x48); e8(x, 0xC1); e8(x, 0xC0 | (digit << 3)); e8(x, (int)(v & 0x3F));
 }
@@ -410,20 +410,20 @@ static void i_shl_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 4, v); }
 static void i_shr_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 5, v); }
 static void i_sar_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 7, v); }
 
-/* lea rax, [rcx + rax*scale]; scale must be 1, 2, 4 or 8. */
+ 
 static void i_lea_rax_rcx_index(X *x, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x04); e8(x, (sb << 6) | 0x01);
 }
 
-/* lea rax, [rax + rcx*scale]; scale must be 1, 2, 4 or 8. */
+ 
 static void i_lea_rax_base_rcx(X *x, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x04); e8(x, (sb << 6) | 0x08);
 }
 
-/* lea rax, [rax + idxreg*scale]. rsp cannot appear as an SIB index,
-   and r12 encodes as rsp there, so callers must not pass it. */
+ 
+ 
 static void i_lea_rax_reg_index(X *x, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48 | ((idxreg & 8) ? 2 : 0));
@@ -431,10 +431,10 @@ static void i_lea_rax_reg_index(X *x, int idxreg, int scale) {
     e8(x, (sb << 6) | ((idxreg & 7) << 3));
 }
 
-/* lea rcx, [base + idxreg*scale]. rsp/r12 cannot appear as an SIB index,
-   so the index register must not be one. The base may be any register:
-   rsp/r12 need the disp32 form and rbp/r13 the disp8 form, because their
-   encodings in the base field otherwise mean "no base". */
+ 
+ 
+ 
+ 
 static void i_lea_rcx_regs(X *x, int base, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     int mod = (base & 7) == 4 ? 2 : (base & 7) == 5 ? 1 : 0;
@@ -446,39 +446,39 @@ static void i_lea_rcx_regs(X *x, int base, int idxreg, int scale) {
     else if (mod == 1) e8(x, 0);
 }
 
-/* dst OP= [base + idxreg*scale], 64-bit. rsp/r12 cannot be an SIB index;
-   the base may be any register (rsp/r12 use disp32, rbp/r13 use disp8). */
+ 
+ 
 static void i_alu_reg_mem_sib(X *x, int digit, int dst, int base, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     int mod = (base & 7) == 4 ? 2 : (base & 7) == 5 ? 1 : 0;
     e8(x, 0x48 | ((dst & 8) ? 4 : 0) | ((idxreg & 8) ? 2 : 0) | ((base & 8) ? 1 : 0));
-    e8(x, digit ? 0x2B : 0x03);              /* sub / add r64, r/m64 */
+    e8(x, digit ? 0x2B : 0x03);               
     e8(x, (mod << 6) | ((dst & 7) << 3) | 0x04);
     e8(x, (sb << 6) | ((idxreg & 7) << 3) | (base & 7));
     if (mod == 2) e32(x, 0);
     else if (mod == 1) e8(x, 0);
 }
 
-/* dst OP= [base + disp32], 64-bit. */
+ 
 static void i_alu_reg_mem_disp(X *x, int digit, int dst, int base, int32_t disp) {
     e8(x, 0x48 | ((dst & 8) ? 4 : 0) | ((base & 8) ? 1 : 0));
     e8(x, digit ? 0x2B : 0x03);
     if ((base & 7) == 4) {
-        e8(x, 0x84);                          /* mod=10, rm=100 (SIB) */
-        e8(x, 0x24);                          /* no index, base rsp/r12 */
+        e8(x, 0x84);                           
+        e8(x, 0x24);                           
     } else {
         e8(x, 0x80 | (base & 7));
     }
     e32(x, disp);
 }
 
-/* mov r64, imm64 (movabs) */
+ 
 static void i_mov_reg_imm64(X *x, int reg, uint64_t v) {
     rex_w(x, 0, reg);
     e8(x, 0xB8 + (reg & 7));
     e64(x, (int64_t)v);
 }
-/* dst OP= src, both 64-bit */
+ 
 static void i_xor_reg_reg(X *x, int dst, int src) {
     rex_w(x, src, dst); e8(x, 0x31); modrm_rr(x, src, dst);
 }
@@ -488,7 +488,7 @@ static void i_sub_reg_reg(X *x, int dst, int src) {
 static void i_add_reg_reg(X *x, int dst, int src) {
     rex_w(x, src, dst); e8(x, 0x01); modrm_rr(x, src, dst);
 }
-/* reg OP= imm32 */
+ 
 static void i_alu_reg_imm(X *x, int op, int reg, int64_t v) {
     rex_w(x, 0, reg);
     if (imm8_ok(v)) { e8(x, 0x83); modrm_rr(x, op, reg); e8(x, v & 0xFF); }
@@ -504,23 +504,23 @@ static void i_sar_reg_imm(X *x, int reg, int imm) {
 static void i_not_reg(X *x, int reg) {
     rex_w(x, 0, reg); e8(x, 0xF7); modrm_rr(x, 2, reg);
 }
-/* unsigned rdx:rax = rax * src */
+ 
 static void i_mul_reg(X *x, int src) {
     rex_w(x, 0, src); e8(x, 0xF7); modrm_rr(x, 4, src);
 }
-/* signed rdx:rax = rax * src */
+ 
 static void i_imul_rax_reg(X *x, int src) {
     rex_w(x, 0, src); e8(x, 0xF7); modrm_rr(x, 5, src);
 }
-/* imul dst, dst, imm32 */
+ 
 static void i_imul_reg_imm(X *x, int reg, int64_t v) {
     rex_w(x, reg, reg); e8(x, 0x69); modrm_rr(x, reg, reg); e32(x, (int32_t)v);
 }
-/* flags for a - b */
+ 
 static void i_cmp_reg_reg(X *x, int a, int b) {
     rex_w(x, b, a); e8(x, 0x39); modrm_rr(x, b, a);
 }
-/* flags for reg - imm32 */
+ 
 static void i_cmp_reg_imm(X *x, int reg, int64_t v) {
     rex_w(x, 0, reg);
     if (imm8_ok(v)) { e8(x, 0x83); modrm_rr(x, 7, reg); e8(x, v & 0xFF); }
@@ -535,13 +535,13 @@ static void i_pop_reg(X *x, int reg) {
     e8(x, 0x58 + (reg & 7));
 }
 
-/* condition codes */
+ 
 enum { CC_E = 4, CC_NE = 5, CC_B = 2, CC_AE = 3, CC_L = 0xC, CC_GE = 0xD,
        CC_LE = 0xE, CC_G = 0xF };
 
-/* ---------------------------------------------
-   Labels and fixups
-   --------------------------------------------- */
+ 
+ 
+ 
 static int new_label(X *x) {
     if (x->nlabels >= XV_MAX_LABEL) {
         xfail(x, 0, "program too complex: label table exhausted");
@@ -552,9 +552,9 @@ static int new_label(X *x) {
 static void place_label(X *x, int l) {
     if (l >= 0 && l < XV_MAX_LABEL) x->label_pos[l] = x->code.len;
 }
-/* Pad to a 16-byte boundary before a hot loop head. The image starts at
-   XV_CODE_VA, which is itself 16-byte aligned, so the code offset is the
-   in-page alignment. */
+ 
+ 
+ 
 static void align_loop(X *x) {
     while (x->code.len % 16) e8(x, 0x90);
 }
@@ -576,9 +576,9 @@ static void add_dfx(X *x, int at, int doff) {
     x->dfix[x->ndfix].doff = doff;
     x->ndfix++;
 }
-/* Patch the 8-byte slot at data offset `at` with the absolute address of
-   data offset `doff`. Used for global pointers/strings initialised at
-   compile time, where the address is only known after layout. */
+ 
+ 
+ 
 static void add_gdfx(X *x, int at, int doff) {
     if (x->ngdfix >= XV_MAX_FIX) {
         xfail(x, 0, "program too large: data relocations exhausted");
@@ -604,21 +604,21 @@ static void i_call(X *x, int l) {
 }
 static void i_syscall(X *x) { e8(x, 0x0F); e8(x, 0x05); }
 
-/* lea rax, [rip + data offset] */
+ 
 static void i_lea_data(X *x, int doff) {
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x05);
     int at = x->code.len; e32(x, 0);
     add_dfx(x, at, doff);
 }
 
-/* mod=00, rm=101: RIP-relative operand, displacement fixed up later. */
+ 
 static void modrm_rip(X *x, int reg, int doff) {
     e8(x, ((reg & 7) << 3) | 5);
     int at = x->code.len; e32(x, 0);
     add_dfx(x, at, doff);
 }
 
-/* typed load into an arbitrary register from a global: reg = [rip+doff] */
+ 
 static void i_load_data_reg(X *x, int reg, int doff, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         rex_nw(x, reg, 0);
@@ -629,7 +629,7 @@ static void i_load_data_reg(X *x, int reg, int doff, Type *t) {
         rex_w(x, reg, 0); e8(x, 0x63); modrm_rip(x, reg, doff);
     }
 }
-/* typed store from an arbitrary register to a global: [rip+doff] = reg */
+ 
 static void i_store_data_reg(X *x, int doff, Type *t, int reg) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         rex_nw(x, reg, 0);
@@ -643,9 +643,9 @@ static void i_store_data_reg(X *x, int doff, Type *t, int reg) {
     }
 }
 
-/* Read-modify-write on a variable slot, used for `x = x + 1` and friends.
-   `global` selects the RIP-relative encoding; otherwise the slot is
-   rbp-relative. */
+ 
+ 
+ 
 static void i_alu_slot_imm(X *x, bool global, int doff, Type *t,
                            int digit, int64_t v) {
     int bytes = (t->kind == TY_BOOL || t->kind == TY_BYTE) ? 1
@@ -687,9 +687,9 @@ static void i_dec_slot(X *x, bool global, int doff, Type *t) {
     else modrm_mem(x, 1, 5, -doff);
 }
 
-/* ---------------------------------------------
-   Data section helpers
-   --------------------------------------------- */
+ 
+ 
+ 
 static int data_align(X *x, int n) {
     while (x->data.len % n) buf_u8(&x->data, 0);
     return x->data.len;
@@ -710,9 +710,9 @@ static int data_str(X *x, const char *s) {
     return off;
 }
 
-/* ---------------------------------------------
-   Small utilities
-   --------------------------------------------- */
+ 
+ 
+ 
 static int align8(int n)  { return (n + 7) & ~7; }
 static int align16(int n) { return (n + 15) & ~15; }
 
@@ -774,14 +774,14 @@ static Var *push_var(const char *name, Type *ty, bool is_array, int count, int o
     return v;
 }
 
-/* ---------------------------------------------
-   Static register allocation for scalar locals
+ 
+ 
 
-   Up to four 8-byte locals per function live in callee-saved registers
-   (r12-r15) for their whole lifetime. Callees preserve them, so calls
-   need no spill; control-flow joins need no reconciliation. Address-taken
-   variables stay in memory.
-   --------------------------------------------- */
+ 
+ 
+ 
+ 
+ 
 #define XV_MAX_CACHE 4
 static const int CACHE_REGS[XV_MAX_CACHE] = { 12, 13, 14, 15 };
 
@@ -842,9 +842,9 @@ static void cache_walk(X *x, ASTNode *n, ASTNode *body) {
         cache_walk(x, n->children.items[i], body);
 }
 
-/* ---------------------------------------------
-   Types from source names
-   --------------------------------------------- */
+ 
+ 
+ 
 static Type *type_from_name(X *x, const char *n) {
     if (!n || !*n) return &ty_int;
     if (!strcmp(n, "int")) return &ty_int;
@@ -879,10 +879,10 @@ static Field *field_find(Type *st, const char *name) {
     return NULL;
 }
 
-/* Resolve a dotted name (`a.b`, `a.b.c`) into a base variable, a byte offset
-   from that variable and the type stored there. The parser folds dotted
-   names into a single identifier in a few positions (print arguments among
-   them), so the lookup cannot rely on the symbol table alone. */
+ 
+ 
+ 
+ 
 static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
                            Type **ty_out, bool *array_out) {
     const char *dot = NULL;
@@ -905,10 +905,10 @@ static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
         base = v;
         off = 0;
         t = v->ty;
-        /* `p.field` on a pointer goes through the pointee */
+         
         if (t->kind == TY_PTR && t->base) t = t->base;
     } else if (!resolve_dotted(head, &base, &off, &t, &nested_array) || nested_array) {
-        /* an array field has elements, not fields of its own */
+         
         return false;
     }
 
@@ -923,9 +923,9 @@ static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
     return true;
 }
 
-/* ---------------------------------------------
-   Constant folding
-   --------------------------------------------- */
+ 
+ 
+ 
 static bool const_eval_expr(ASTNode *n, int64_t *out);
 
 static bool const_eval_expr(ASTNode *n, int64_t *out) {
@@ -984,9 +984,9 @@ static bool const_eval_expr(ASTNode *n, int64_t *out) {
     }
 }
 
-/* ---------------------------------------------
-   Expression typing
-   --------------------------------------------- */
+ 
+ 
+ 
 static Type *etype(X *x, ASTNode *n);
 
 static Type *etype(X *x, ASTNode *n) {
@@ -1071,9 +1071,9 @@ static Type *etype(X *x, ASTNode *n) {
     }
 }
 
-/* ---------------------------------------------
-   Forward declarations
-   --------------------------------------------- */
+ 
+ 
+ 
 static void gen_stmt(X *x, ASTNode *n);
 static void gen_expr(X *x, ASTNode *n);
 static void gen_addr(X *x, ASTNode *n);
@@ -1085,31 +1085,31 @@ static void temp_store(X *x, int i) { i_mov_mem_reg(x, temp_disp(x, i), 0); }
 static void temp_load_rax(X *x, int i) { i_mov_reg_mem(x, 0, temp_disp(x, i)); }
 static void temp_load_rcx(X *x, int i) { i_mov_reg_mem(x, 1, temp_disp(x, i)); }
 
-/* Emit `lea rcx, [rbp-off]` and store rax there with element type t */
+ 
 static void store_local_at(X *x, int off, int delta, Type *t) {
     i_lea_mem(x, 1, off - delta);
     i_store_at_rcx(x, t);
 }
 
-/* Zero a region of the frame, byte by byte. */
+ 
 static void zero_region(X *x, int off, int bytes) {
     if (bytes <= 0) return;
     int loop = new_label(x), done = new_label(x);
-    i_lea_mem(x, 1, off);              /* rcx = start */
-    i_mov_rax_imm(x, bytes);           /* rax = count */
+    i_lea_mem(x, 1, off);               
+    i_mov_rax_imm(x, bytes);            
     place_label(x, loop);
-    e8(x, 0x48); e8(x, 0x83); e8(x, 0xF8); e8(x, 0x00);  /* cmp rax, 0 */
+    e8(x, 0x48); e8(x, 0x83); e8(x, 0xF8); e8(x, 0x00);   
     i_jcc(x, CC_E, done);
-    e8(x, 0xC6); e8(x, 0x01); e8(x, 0x00);               /* mov byte [rcx], 0 */
-    e8(x, 0x48); e8(x, 0xFF); e8(x, 0xC1);               /* inc rcx */
-    e8(x, 0x48); e8(x, 0xFF); e8(x, 0xC8);               /* dec rax */
+    e8(x, 0xC6); e8(x, 0x01); e8(x, 0x00);                
+    e8(x, 0x48); e8(x, 0xFF); e8(x, 0xC1);                
+    e8(x, 0x48); e8(x, 0xFF); e8(x, 0xC8);                
     i_jmp(x, loop);
     place_label(x, done);
 }
 
-/* ---------------------------------------------
-   Address generation
-   --------------------------------------------- */
+ 
+ 
+ 
 static void gen_addr_base(X *x, ASTNode *n) {
     Type *t = etype(x, n);
     if (is_ptr_like(t)) gen_expr(x, n);
@@ -1129,7 +1129,7 @@ static void gen_addr(X *x, ASTNode *n) {
             }
             if (b->global) i_lea_data(x, b->off);
             else i_lea_mem(x, 0, b->off);
-            if (off) { e8(x, 0x48); e8(x, 0x05); e32(x, off); }  /* add rax, off */
+            if (off) { e8(x, 0x48); e8(x, 0x05); e32(x, off); }   
             return;
         }
         if (v->global) i_lea_data(x, v->off);
@@ -1145,8 +1145,8 @@ static void gen_addr(X *x, ASTNode *n) {
         int esz = elem->size > 0 ? elem->size : 1;
 
         int t = x->temp_depth++;
-        /* A simple base loads without touching rcx, so a leaf index can
-           go straight into the SIB and skip the address temporary. */
+         
+ 
         if (base->kind == NODE_IDENT && find_var(base->sval) &&
             (esz == 1 || esz == 2 || esz == 4 || esz == 8)) {
             Var *iv = idx->kind == NODE_IDENT ? find_var(idx->sval) : NULL;
@@ -1173,16 +1173,16 @@ static void gen_addr(X *x, ASTNode *n) {
         gen_expr(x, idx);
         if (x->failed) { x->temp_depth = t; return; }
         if (esz == 1 || esz == 2 || esz == 4 || esz == 8) {
-            /* rax = index, rcx = base; one LEA with a scale factor. */
+             
             temp_load_rcx(x, t);
             i_lea_rax_rcx_index(x, esz);
         } else {
-            i_mov_reg_reg(x, 1, 0);           /* rcx = index */
-            i_mov_rax_imm(x, esz);            /* rax = elem size */
-            i_imul(x);                        /* rax = index * size */
-            temp_load_rcx(x, t);              /* rcx = base */
-            e8(x, 0x48); e8(x, 0x01); e8(x, 0xC1); /* add rcx, rax */
-            i_mov_reg_reg(x, 0, 1);           /* rax = rcx */
+            i_mov_reg_reg(x, 1, 0);            
+            i_mov_rax_imm(x, esz);             
+            i_imul(x);                         
+            temp_load_rcx(x, t);               
+            e8(x, 0x48); e8(x, 0x01); e8(x, 0xC1);  
+            i_mov_reg_reg(x, 0, 1);            
         }
         x->temp_depth = t;
         return;
@@ -1207,7 +1207,7 @@ static void gen_addr(X *x, ASTNode *n) {
         Field *f = field_find(bt, n->sval);
         if (!f) { xfail(x, n->line, "struct '%s' has no field '%s'", bt->name, n->sval ? n->sval : "?"); return; }
         if (f->off) {
-            e8(x, 0x48); e8(x, 0x05); e32(x, f->off);   /* add rax, imm32 */
+            e8(x, 0x48); e8(x, 0x05); e32(x, f->off);    
         }
         return;
     }
@@ -1221,9 +1221,9 @@ static void gen_addr(X *x, ASTNode *n) {
     }
 }
 
-/* ---------------------------------------------
-   Print helpers
-   --------------------------------------------- */
+ 
+ 
+ 
 static int g_true_off = -1, g_false_off = -1, g_nl_off = -1;
 
 static void call_fn_named(X *x, const char *name, int line) {
@@ -1254,14 +1254,14 @@ static void print_value(X *x, ASTNode *n) {
     if (t->kind == TY_STR ||
         (t->kind == TY_PTR && t->base &&
          (t->base->kind == TY_BYTE || t->base->kind == TY_BOOL))) {
-        /* `str` and byte buffers are NUL-terminated text by convention */
+         
         i_mov_reg_reg(x, 7, 0);
         call_fn_named(x, "lu_puts", n->line);
         return;
     }
     if (t->kind == TY_PTR) {
-        /* other pointers print as their numeric address, which is what you
-           want when you are poking at memory */
+         
+ 
         i_mov_reg_reg(x, 7, 0);
         call_fn_named(x, "lu_putn", n->line);
         return;
@@ -1280,15 +1280,15 @@ static void emit_newline(X *x) {
     call_fn_named(x, "lu_puts", 0);
 }
 
-/* ---------------------------------------------
-   Binary operators
-   --------------------------------------------- */
+ 
+ 
+ 
 static bool is_cmp_op(const char *op) {
     return !strcmp(op, "==") || !strcmp(op, "!=") || !strcmp(op, "<") ||
            !strcmp(op, "<=") || !strcmp(op, ">") || !strcmp(op, ">=");
 }
 
-/* Condition code for `lhs OP rhs`, matching i_cmp_rax_rcx's operand order. */
+ 
 static int cmp_cc(const char *op) {
     if (!strcmp(op, "==")) return CC_E;
     if (!strcmp(op, "!=")) return CC_NE;
@@ -1311,7 +1311,7 @@ static int cc_inv(int cc) {
     }
 }
 
-/* True when `n` is a literal that fits a sign-extended imm32. */
+ 
 static bool leaf_imm(ASTNode *n, int64_t *out) {
     if (!n) return false;
     if (n->kind == NODE_LITERAL_INT) {
@@ -1326,8 +1326,8 @@ static bool leaf_imm(ASTNode *n, int64_t *out) {
     return false;
 }
 
-/* Materialise a side-effect-free operand into `reg` without touching rax
-   and without control flow. Enum constants are left to gen_expr. */
+ 
+ 
 static bool leaf_to_reg(X *x, ASTNode *n, int reg) {
     if (!n) return false;
     if (n->kind == NODE_LITERAL_INT) {
@@ -1350,12 +1350,12 @@ static bool leaf_to_reg(X *x, ASTNode *n, int reg) {
     return false;
 }
 
-/* Round-up magic for signed division by a positive constant.
-   With p = 64 + shift and M = floor(2^p / d) + 1, the error
-   e = M*d - 2^p must satisfy 1 <= e <= 2^(shift+1). Since |n| <= 2^63,
-   n*e/(d*2^p) <= 1/d, so the fractional parts of n/d and of n*M/2^p
-   sum to at most 1 and the multiply-high quotient is exact for both
-   signs. |d| must be >= 2 (powers of two are shifted instead). */
+ 
+ 
+ 
+ 
+ 
+ 
 static bool signed_magic(uint64_t d, int *shift, uint64_t *magic) {
 #if defined(__SIZEOF_INT128__)
     for (int s = 0; s <= 62; s++) {
@@ -1372,9 +1372,9 @@ static bool signed_magic(uint64_t d, int *shift, uint64_t *magic) {
     return false;
 }
 
-/* Exact signed `rax / d` and `rax % d` for a compile-time divisor.
-   Returns false when no cheap sequence applies, so the caller can fall
-   back to idiv. */
+ 
+ 
+ 
 static bool gen_const_divmod(X *x, int64_t d, bool want_rem) {
     uint64_t dabs = d < 0 ? (uint64_t)(-(d + 1)) + 1 : (uint64_t)d;
     if (dabs < 2) return false;
@@ -1388,34 +1388,34 @@ static bool gen_const_divmod(X *x, int64_t d, bool want_rem) {
         return false;
     }
 
-    i_mov_reg_reg(x, 8, 0);                  /* r8 = n */
+    i_mov_reg_reg(x, 8, 0);                   
     i_mov_reg_reg(x, 9, 0);
-    i_sar_reg_imm(x, 9, 63);                 /* r9 = sign(n) */
+    i_sar_reg_imm(x, 9, 63);                  
 
     if (pow2) {
-        /* trunc(n / 2^k) = (n + (n<0 ? 2^k-1 : 0)) >> k */
+         
         i_and_reg_imm(x, 9, (int64_t)(dabs - 1));
         i_add_reg_reg(x, 0, 9);
         i_sar_reg_imm(x, 0, shift);
     } else {
         i_mov_reg_imm64(x, 11, magic);
-        i_imul_rax_reg(x, 11);               /* rdx = high half, signed */
-        if (magic >> 63) i_add_reg_reg(x, 2, 8);  /* undo the -n*2^64 */
+        i_imul_rax_reg(x, 11);                
+        if (magic >> 63) i_add_reg_reg(x, 2, 8);   
         if (shift) i_sar_reg_imm(x, 2, shift);
         i_mov_reg_reg(x, 0, 2);
-        i_sub_reg_reg(x, 0, 9);              /* q -= sign(n) */
+        i_sub_reg_reg(x, 0, 9);               
     }
     if (d < 0) i_neg_reg(x, 0);
     if (want_rem) {
-        i_imul_rax_imm(x, d);                /* q * d */
-        i_sub_reg_reg(x, 8, 0);              /* r8 = n - q*d */
+        i_imul_rax_imm(x, d);                 
+        i_sub_reg_reg(x, 8, 0);               
         i_mov_reg_reg(x, 0, 8);
     }
     return true;
 }
 
-/* rax already holds the left operand. Computes `rax OP rhs`; `scale` is
-   the pointer element size for pointer +/- (1 means no scaling). */
+ 
+ 
 static void gen_binop_from_rax(X *x, const char *op, Type *lt,
                                ASTNode *rhs, int scale, int line) {
     int64_t iv;
@@ -1438,10 +1438,10 @@ static void gen_binop_from_rax(X *x, const char *op, Type *lt,
             return;
         }
         if (is_cmp_op(op)) { i_cmp_rax_imm(x, iv); i_setcc(x, cmp_cc(op)); return; }
-        /* / and % have no immediate form; fall through to rcx. */
+         
     }
     if (scale == 1 && leaf_to_reg(x, rhs, 1)) {
-        /* rcx already holds the right operand. */
+         
     } else {
         int t = x->temp_depth++;
         temp_store(x, t);
@@ -1452,8 +1452,8 @@ static void gen_binop_from_rax(X *x, const char *op, Type *lt,
             i_mov_rax_imm(x, scale);
             i_imul(x);
         }
-        i_mov_reg_reg(x, 1, 0);     /* rcx = rhs */
-        temp_load_rax(x, t);        /* rax = lhs */
+        i_mov_reg_reg(x, 1, 0);      
+        temp_load_rax(x, t);         
         x->temp_depth = t;
     }
 
@@ -1480,8 +1480,8 @@ static void gen_binop(X *x, ASTNode *n) {
     ASTNode *lhs = n->children.items[0];
     ASTNode *rhs = n->children.items[1];
 
-    /* short-circuit logic: `a && b` bails out to 0 on the first false
-       operand, `a || b` to 1 on the first true one. */
+     
+ 
     if (!strcmp(op, "&&") || !strcmp(op, "||")) {
         bool is_and = !strcmp(op, "&&");
         int lexit = new_label(x), lend = new_label(x);
@@ -1515,9 +1515,9 @@ static void gen_binop(X *x, ASTNode *n) {
     x->temp_depth = t;
 }
 
-/* Jump to `target` if the condition evaluates as requested. Comparisons
-   compile straight to flags + jcc instead of materialising 0/1 and
-   testing it again; && and || short-circuit without temporaries. */
+ 
+ 
+ 
 static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
     if (!n || x->failed) return;
 
@@ -1532,8 +1532,8 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
         bool is_and = !strcmp(op, "&&");
         bool is_or  = !strcmp(op, "||");
         if (is_and || is_or) {
-            /* Both-jump form when the result requested is the short-circuit
-               value: every operand that decides it jumps to target. */
+             
+ 
             if (jump_if_true != is_and) {
                 gen_cond_jump(x, n->children.items[0], target, jump_if_true);
                 gen_cond_jump(x, n->children.items[1], target, jump_if_true);
@@ -1552,7 +1552,7 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
             int64_t iv;
             int cc = cmp_cc(op);
 
-            /* Compare a register-cached local in place. */
+             
             Var *lv = lhs->kind == NODE_IDENT ? find_var(lhs->sval) : NULL;
             if (lv && lv->reg && !lv->is_array) {
                 Var *rv = rhs->kind == NODE_IDENT ? find_var(rhs->sval) : NULL;
@@ -1597,11 +1597,11 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
     i_jcc(x, jump_if_true ? CC_NE : CC_E, target);
 }
 
-/* ---------------------------------------------
-   Calls
-   --------------------------------------------- */
-static const int SYSCALL_REGS[6] = { 7, 6, 2, 10, 8, 9 };  /* rdi rsi rdx r10 r8 r9 */
-static const int CALL_REGS[6]    = { 7, 6, 2, 1, 8, 9 };   /* System V            */
+ 
+ 
+ 
+static const int SYSCALL_REGS[6] = { 7, 6, 2, 10, 8, 9 };   
+static const int CALL_REGS[6]    = { 7, 6, 2, 1, 8, 9 };    
 
 static void eval_args(X *x, ASTNode *n, const int *regs) {
     int base = x->temp_depth;
@@ -1610,7 +1610,7 @@ static void eval_args(X *x, ASTNode *n, const int *regs) {
         xfail(x, n->line, "native calls support at most 6 arguments (got %d)", cnt);
         return;
     }
-    /* One argument cannot clobber another, so skip the temporary. */
+     
     if (cnt == 1) {
         ASTNode *a = n->children.items[0];
         if (a && a->kind == NODE_EXPR_BINOP && a->op && a->children.count >= 2) {
@@ -1620,8 +1620,8 @@ static void eval_args(X *x, ASTNode *n, const int *regs) {
                 Var *lv = l->kind == NODE_IDENT ? find_var(l->sval) : NULL;
                 Var *rv = r->kind == NODE_IDENT ? find_var(r->sval) : NULL;
                 int64_t k = 0;
-                /* v +/- k straight into the argument register. Pointer
-                   arithmetic is left to the general path, which scales. */
+                 
+ 
                 if (lv && lv->reg && !lv->is_array && !is_ptr_like(lv->ty) &&
                     leaf_imm(r, &k) && imm32_ok(add ? k : -k)) {
                     i_mov_reg_reg(x, regs[0], lv->reg);
@@ -1672,7 +1672,7 @@ static void gen_call(X *x, ASTNode *n) {
             temp_load_rax(x, base + i);
             i_mov_reg_reg(x, SYSCALL_REGS[i - 1], 0);
         }
-        temp_load_rax(x, base + 0);   /* syscall number */
+        temp_load_rax(x, base + 0);    
         i_syscall(x);
         x->temp_depth = base;
         return;
@@ -1690,7 +1690,7 @@ static void gen_call(X *x, ASTNode *n) {
         return;
     }
 
-    /* strlen has no libc to lean on here; the prelude's own loop does it. */
+     
     if (!strcmp(name, "strlen")) {
         if (n->children.count != 1) {
             xfail(x, n->line, "strlen() takes exactly 1 argument");
@@ -1715,9 +1715,9 @@ static void gen_call(X *x, ASTNode *n) {
     i_call(x, f->label);
 }
 
-/* ---------------------------------------------
-   Expressions
-   --------------------------------------------- */
+ 
+ 
+ 
 static void gen_expr(X *x, ASTNode *n) {
     if (x->failed || !n) return;
 
@@ -1749,7 +1749,7 @@ static void gen_expr(X *x, ASTNode *n) {
             if (find_enum(n->sval, &ev)) { i_mov_rax_imm(x, ev); return; }
             Var *b; int off; Type *t; bool arr;
             if (resolve_dotted(n->sval, &b, &off, &t, &arr)) {
-                gen_addr(x, n);              /* lea base + field offset */
+                gen_addr(x, n);               
                 if (x->failed || arr) return;
                 i_load_at_rax(x, t);
                 return;
@@ -1762,8 +1762,8 @@ static void gen_expr(X *x, ASTNode *n) {
             return;
         }
         if (v->reg) {
-            /* Address-taken locals are never cached, so this is only a
-               safety net: spill first so the address sees the live value. */
+             
+ 
             i_store_slot_reg(x, v->off, v->ty, v->reg);
             i_lea_mem(x, 0, v->off);
             return;
@@ -1813,8 +1813,8 @@ static void gen_expr(X *x, ASTNode *n) {
             i_mov_reg_reg(x, 1, 0);
             i_mov_rax_imm(x, 1);
             if (!strcmp(op, "++")) i_add(x); else i_sub(x);
-            i_mov_reg_reg(x, 2, 0);           /* rdx = new value */
-            temp_load_rcx(x, t);              /* rcx = address */
+            i_mov_reg_reg(x, 2, 0);            
+            temp_load_rcx(x, t);               
             i_mov_reg_reg(x, 0, 2);
             i_store_at_rcx(x, etype(x, n->children.items[0]));
             i_mov_reg_reg(x, 0, 2);
@@ -1865,7 +1865,7 @@ static void gen_expr(X *x, ASTNode *n) {
         Type *ft = etype(x, n);
         gen_addr(x, n);
         if (x->failed) return;
-        if (ft->kind == TY_STRUCT) return;      /* struct value: address only */
+        if (ft->kind == TY_STRUCT) return;       
         i_load_at_rax(x, ft);
         return;
     }
@@ -1887,7 +1887,7 @@ static void gen_expr(X *x, ASTNode *n) {
         return;
 
     case NODE_ALLOC: {
-        /* Alloc/T:n → n * sizeof(T) bytes from the runtime allocator */
+         
         Type *t = type_from_name(x, n->type_name ? n->type_name : "byte");
         if (n->children.count < 1) { xfail(x, n->line, "Alloc/ needs a count"); return; }
         gen_expr(x, n->children.items[0]);
@@ -1907,18 +1907,18 @@ static void gen_expr(X *x, ASTNode *n) {
                                                  : (n->sval ? n->sval : "int"));
         i_mov_reg_imm(x, 7, t->size > 0 ? t->size : 8);
         call_fn_named(x, "lu_alloc", n->line);
-        i_mov_reg_reg(x, 2, 0);                 /* rdx = ptr */
+        i_mov_reg_reg(x, 2, 0);                  
         i_mov_reg_reg(x, 7, 0);
         i_mov_reg_imm(x, 6, t->size > 0 ? t->size : 8);
         i_mov_reg_imm(x, 2, 0);
-        call_fn_named(x, "lu_memset", n->line);  /* rdi=ptr rsi=0 rdx=size */
+        call_fn_named(x, "lu_memset", n->line);   
         i_mov_reg_reg(x, 0, 2);
         return;
     }
 
     case NODE_FSTRING: {
-        /* Only fully literal f-strings can be lowered without a formatting
-           runtime. Everything else keeps using the C backend. */
+         
+ 
         int ok = 1;
         for (int i = 0; i < n->children.count; i++) {
             ASTNode *p = n->children.items[i];
@@ -1944,9 +1944,9 @@ static void gen_expr(X *x, ASTNode *n) {
     }
 }
 
-/* ---------------------------------------------
-   Local declaration sizing
-   --------------------------------------------- */
+ 
+ 
+ 
 static int decl_bytes(X *x, ASTNode *n) {
     if (n->kind == NODE_PTR_DECL) return 8;
     Type *t = type_from_name(x, n->type_name);
@@ -1986,9 +1986,9 @@ static int count_locals(X *x, ASTNode *n) {
     return s;
 }
 
-/* ---------------------------------------------
-   Statements
-   --------------------------------------------- */
+ 
+ 
+ 
 static void gen_var_decl(X *x, ASTNode *n) {
     Type *t;
     if (n->kind == NODE_PTR_DECL) {
@@ -2063,7 +2063,7 @@ static void gen_var_decl(X *x, ASTNode *n) {
     }
 }
 
-/* True when evaluating `n` cannot assign, call or otherwise change memory. */
+ 
 static bool expr_is_pure(ASTNode *n) {
     if (!n) return true;
     switch (n->kind) {
@@ -2087,7 +2087,7 @@ static bool expr_is_pure(ASTNode *n) {
     return true;
 }
 
-/* True for `x` itself inside `x = x + c`-shaped right-hand sides. */
+ 
 static bool same_ident(ASTNode *n, const char *name) {
     return n && n->kind == NODE_IDENT && n->sval && name &&
            !strcmp(n->sval, name);
@@ -2106,8 +2106,8 @@ static void gen_set(X *x, ASTNode *n) {
     ASTNode *rhs = n->children.items[0];
     Var *lv = (n->lhs->kind == NODE_IDENT) ? find_var(n->lhs->sval) : NULL;
 
-    /* x = x + c / x = c + x / x = x - c becomes a single read-modify-write;
-       loop increments are the dominant case. */
+     
+ 
     if (lv && !lv->is_array && !compound &&
         rhs->kind == NODE_EXPR_BINOP && rhs->op && rhs->children.count >= 2) {
         const char *bop = rhs->op;
@@ -2147,10 +2147,10 @@ static void gen_set(X *x, ASTNode *n) {
                     return;
                 }
             }
-            /* acc = acc + p[i]: fold the element load into the arithmetic
-               when the address is a cached base plus a cached/constant
-               index. 64-bit elements only; narrower ones would need a
-               separate sign-extending load. */
+             
+ 
+ 
+ 
             if (other && lv->reg && !is_ptr_like(lv->ty) &&
                 other->kind == NODE_EXPR_INDEX && other->children.count >= 2 &&
                 etype(x, other)->size == 8) {
@@ -2170,9 +2170,9 @@ static void gen_set(X *x, ASTNode *n) {
                     }
                 }
             }
-            /* Accumulate an arbitrary expression straight into the cached
-               register. Pure right-hand sides only: a side effect could
-               change `lv` between the two evaluation points. */
+             
+ 
+ 
             if (other && lv->reg && !is_ptr_like(lv->ty) && expr_is_pure(other)) {
                 gen_expr(x, other);
                 if (x->failed) return;
@@ -2183,8 +2183,8 @@ static void gen_set(X *x, ASTNode *n) {
         }
     }
 
-    /* Simple variable target: evaluate the value, store straight to the
-       slot (or its register). No address temporary is needed. */
+     
+ 
     if (lv && !lv->is_array) {
         if (compound) {
             if (lv->reg) i_mov_reg_reg(x, 0, lv->reg);
@@ -2209,8 +2209,8 @@ static void gen_set(X *x, ASTNode *n) {
         return;
     }
 
-    /* arr[i] = value with a register base: evaluate the value first, then
-       build the address in rcx. Saves an address temporary on the hot path. */
+     
+ 
     if (!compound && !lv && n->lhs->kind == NODE_EXPR_INDEX &&
         n->lhs->children.count >= 2 && expr_is_pure(rhs)) {
         ASTNode *lb = n->lhs->children.items[0];
@@ -2248,7 +2248,7 @@ static void gen_set(X *x, ASTNode *n) {
     temp_store(x, t0);
 
     if (!compound) {
-        /* rax keeps the value; only the address needs reloading. */
+         
         gen_expr(x, rhs);
         if (x->failed) { x->temp_depth = t0; return; }
         temp_load_rcx(x, t0);
@@ -2323,7 +2323,7 @@ static void gen_loop_while(X *x, ASTNode *n) {
 
 static void gen_loop_count(X *x, ASTNode *n) {
     if (n->children.count < 2) { xfail(x, n->line, "malformed loop"); return; }
-    /* hidden counter slot */
+     
     x->locals_used = align8(x->locals_used);
     int off = x->locals_used + 8;
     x->locals_used = off;
@@ -2332,8 +2332,8 @@ static void gen_loop_count(X *x, ASTNode *n) {
     if (x->failed) return;
     i_store_slot(x, off, &ty_i64);
 
-    /* `continue` must still decrement the counter, so the decrement lives at
-       its own label rather than at the end of the body. */
+     
+ 
     int top = new_label(x), cont = new_label(x), end = new_label(x);
     align_loop(x);
     place_label(x, top);
@@ -2345,7 +2345,7 @@ static void gen_loop_count(X *x, ASTNode *n) {
     if (x->nctrl > 0) x->nctrl--;
     place_label(x, cont);
     i_load_slot(x, off, &ty_i64);
-    i_dec_rax(x);                        /* counter = counter - 1 */
+    i_dec_rax(x);                         
     i_store_slot(x, off, &ty_i64);
     i_jmp(x, top);
     place_label(x, end);
@@ -2372,9 +2372,9 @@ static void gen_loop_each(X *x, ASTNode *n) {
 
     if (av->global) i_lea_data(x, av->off);
     else i_lea_mem(x, 0, av->off);
-    i_store_slot(x, off_idx, &ty_i64);   /* reuse: store base pointer in idx slot */
+    i_store_slot(x, off_idx, &ty_i64);    
 
-    /* second hidden slot for the counter */
+     
     int off_cnt = x->locals_used + 8;
     x->locals_used = off_cnt;
     i_mov_rax_imm(x, 0);
@@ -2385,26 +2385,26 @@ static void gen_loop_each(X *x, ASTNode *n) {
     i_load_slot(x, off_cnt, &ty_i64);
     i_mov_reg_reg(x, 1, 0);
     i_mov_rax_imm(x, av->count);
-    i_cmp_rax_rcx(x);                    /* count vs counter */
-    i_jcc(x, CC_LE, end);                /* stop once count <= counter */
+    i_cmp_rax_rcx(x);                     
+    i_jcc(x, CC_LE, end);                 
 
-    /* rax = base + i*elem_size */
+     
     i_load_slot(x, off_idx, &ty_i64);
-    i_mov_reg_reg(x, 2, 0);              /* rdx = base */
+    i_mov_reg_reg(x, 2, 0);               
     i_load_slot(x, off_cnt, &ty_i64);
     if (esz != 1) {
         i_mov_reg_reg(x, 1, 0);
         i_mov_rax_imm(x, esz);
         i_imul(x);
     }
-    e8(x, 0x48); e8(x, 0x01); e8(x, 0xD0);  /* add rax, rdx */
+    e8(x, 0x48); e8(x, 0x01); e8(x, 0xD0);   
     i_load_at_rax(x, elem);
     i_store_slot(x, off_item, elem);
 
     if (x->nctrl < 64) { x->brk[x->nctrl] = end; x->cont[x->nctrl] = cont; x->nctrl++; }
     gen_stmt(x, n->children.items[2]);
     if (x->nctrl > 0) x->nctrl--;
-    /* continue lands here so the counter still advances */
+     
     place_label(x, cont);
     i_load_slot(x, off_cnt, &ty_i64);
     i_mov_reg_reg(x, 1, 0);
@@ -2419,7 +2419,7 @@ static void gen_print(X *x, ASTNode *n) {
     if (n->children.count == 0) { emit_newline(x); return; }
     for (int i = 0; i < n->children.count; i++) {
         if (i) {
-            /* one space between values */
+             
             i_mov_rax_imm(x, 32);
             i_mov_reg_reg(x, 7, 0);
             call_fn_named(x, "lu_putc", n->line);
@@ -2521,8 +2521,8 @@ static void gen_stmt(X *x, ASTNode *n) {
         return;
 
     case NODE_FREE:
-        /* The native runtime allocates from a bump arena (mmap); there is
-           nothing to release. Free/ is accepted and ignored. */
+         
+ 
         return;
 
     case NODE_MEMSET: {
@@ -2570,9 +2570,9 @@ static void gen_stmt(X *x, ASTNode *n) {
     }
 }
 
-/* ---------------------------------------------
-   Function emission
-   --------------------------------------------- */
+ 
+ 
+ 
 static Type *fn_param_type(X *x, ASTNode *p) {
     if (p->kind == NODE_PTR_DECL)
         return mk_ptr(type_from_name(x, p->type_name ? p->type_name : "byte"));
@@ -2600,7 +2600,7 @@ static void gen_function(X *x, ASTNode *fn) {
         return;
     }
 
-    /* saved context */
+     
     int save_frame = x->frame;
     int save_locals = x->locals_used;
     int save_temps = x->temp_depth;
@@ -2612,7 +2612,7 @@ static void gen_function(X *x, ASTNode *fn) {
     int save_nregmap = g_nregmap;
     int save_nextreg = g_nextreg;
 
-    /* Static register allocation: parameters first, then locals. */
+     
     g_nregmap = 0;
     g_nextreg = 0;
     for (int i = 0; i < np; i++) {
@@ -2643,14 +2643,14 @@ static void gen_function(X *x, ASTNode *fn) {
 
     place_label(x, f->label);
 
-    /* prologue */
-    e8(x, 0x55);                                  /* push rbp */
-    e8(x, 0x48); e8(x, 0x89); e8(x, 0xE5);        /* mov rbp, rsp */
-    e8(x, 0x48); e8(x, 0x81); e8(x, 0xEC);        /* sub rsp, frame */
+     
+    e8(x, 0x55);                                   
+    e8(x, 0x48); e8(x, 0x89); e8(x, 0xE5);         
+    e8(x, 0x48); e8(x, 0x81); e8(x, 0xEC);         
     e32(x, frame);
     for (int i = 0; i < regs_used; i++) i_push_reg(x, CACHE_REGS[i]);
 
-    /* parameters */
+     
     for (int i = 0; i < np; i++) {
         ASTNode *p = fn->children.items[i];
         Type *pt = fn_param_type(x, p);
@@ -2670,8 +2670,8 @@ static void gen_function(X *x, ASTNode *fn) {
     i_mov_rax_imm(x, 0);
     place_label(x, x->epilogue);
     for (int i = regs_used - 1; i >= 0; i--) i_pop_reg(x, CACHE_REGS[i]);
-    e8(x, 0xC9);                                   /* leave */
-    e8(x, 0xC3);                                   /* ret */
+    e8(x, 0xC9);                                    
+    e8(x, 0xC3);                                    
 
     g_nscope = save_nscope;
     g_nlocals = save_nlocals;
@@ -2685,7 +2685,7 @@ static void gen_function(X *x, ASTNode *fn) {
     f->ret = save_ret;
 }
 
-/* Emit a synthetic function from a list of statements. */
+ 
 static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int label) {
     int save_frame = x->frame;
     int save_locals = x->locals_used;
@@ -2697,8 +2697,8 @@ static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int la
     int save_nregmap = g_nregmap;
     int save_nextreg = g_nextreg;
 
-    /* Synthetic code takes no cached registers; clearing the map keeps
-       stale entries from a previous function out of this one. */
+     
+ 
     g_nregmap = 0;
     g_nextreg = 0;
 
@@ -2740,9 +2740,9 @@ static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int la
     x->epilogue = save_epi;
 }
 
-/* ---------------------------------------------
-   Collection passes
-   --------------------------------------------- */
+ 
+ 
+ 
 static void collect_structs(X *x, ASTNode *n) {
     if (!n) return;
     if (n->kind == NODE_STRUCT_DECL) {
@@ -2833,7 +2833,7 @@ static void collect_funcs(X *x, ASTNode *n) {
 static void collect_globals(X *x, ASTNode *n) {
     if (!n) return;
     if (n->kind == NODE_VAR_DECL || n->kind == NODE_PTR_DECL) {
-        /* Only simple, constant-initialised declarations become globals. */
+         
         if (n->ival > 1) return;
         Type *t = (n->kind == NODE_PTR_DECL)
                   ? mk_ptr(type_from_name(x, n->type_name ? n->type_name : "byte"))
@@ -2851,7 +2851,7 @@ static void collect_globals(X *x, ASTNode *n) {
         int bytes = is_array ? (int)(count * t->size) : (t->size < 8 ? 8 : t->size);
         if (bytes <= 0) return;
 
-        /* Validate initialisers before committing the storage. */
+         
         int ninit = is_array ? n->children.count - 1 : n->children.count;
         for (int i = 0; i < ninit; i++) {
             const char *s = NULL;
@@ -2890,7 +2890,7 @@ static void collect_globals(X *x, ASTNode *n) {
             ASTNode *init = n->children.items[0];
             if (init->kind == NODE_LITERAL_STR) {
                 int soff = data_str(x, init->sval ? init->sval : "");
-                add_gdfx(x, off, soff);   /* patched to an absolute data address */
+                add_gdfx(x, off, soff);    
             } else {
                 int64_t val = 0;
                 const_eval_expr(init, &val);
@@ -2904,9 +2904,9 @@ static void collect_globals(X *x, ASTNode *n) {
         collect_globals(x, n->children.items[i]);
 }
 
-/* ---------------------------------------------
-   ELF writer
-   --------------------------------------------- */
+ 
+ 
+ 
 static void put16(unsigned char *p, int off, uint16_t v) { memcpy(p + off, &v, 2); }
 static void put32(unsigned char *p, int off, uint32_t v) { memcpy(p + off, &v, 4); }
 static void put64(unsigned char *p, int off, uint64_t v) { memcpy(p + off, &v, 8); }
@@ -2935,15 +2935,15 @@ static bool write_elf(X *x, const char *path, int entry_off) {
     if (!img) { fputs("luc: out of memory\n", stderr); return false; }
 
     img[0] = 0x7F; img[1] = 'E'; img[2] = 'L'; img[3] = 'F';
-    img[4] = 2;    /* ELFCLASS64 */
-    img[5] = 1;    /* little endian */
-    img[6] = 1;    /* version */
-    put16(img, 16, 2);        /* ET_EXEC */
-    put16(img, 18, 0x3E);     /* EM_X86_64 */
+    img[4] = 2;     
+    img[5] = 1;     
+    img[6] = 1;     
+    put16(img, 16, 2);         
+    put16(img, 18, 0x3E);      
     put32(img, 20, 1);
     put64(img, 24, XV_CODE_VA + (uint64_t)entry_off);
-    put64(img, 32, 64);       /* e_phoff */
-    put64(img, 40, 0);        /* e_shoff */
+    put64(img, 32, 64);        
+    put64(img, 40, 0);         
     put32(img, 48, 0);
     put16(img, 52, 64);
     put16(img, 54, 56);
@@ -2979,9 +2979,9 @@ static bool write_elf(X *x, const char *path, int entry_off) {
     return true;
 }
 
-/* ---------------------------------------------
-   The Lu runtime prelude
-   --------------------------------------------- */
+ 
+ 
+ 
 static const char *LU_PRELUDE =
 "fn lu_strlen(s: ptr/byte) int64 {\n"
 "    var i: int64 = 0\n"
@@ -3057,9 +3057,9 @@ static const char *LU_PRELUDE =
 "    return\n"
 "}\n";
 
-/* ---------------------------------------------
-   Prelude merge
-   --------------------------------------------- */
+ 
+ 
+ 
 static bool merge_prelude(X *x, ASTNode *root) {
     Lexer *lx = lexer_new(LU_PRELUDE);
     int tokc = 0;
@@ -3076,9 +3076,9 @@ static bool merge_prelude(X *x, ASTNode *root) {
     return true;
 }
 
-/* ---------------------------------------------
-   Public entry point
-   --------------------------------------------- */
+ 
+ 
+ 
 bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     if (!root || !out_path) return false;
 
@@ -3100,17 +3100,17 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     collect_globals(&x, root);
     if (x.failed) return false;
 
-    /* Runtime strings. */
+     
     g_true_off  = data_str(&x, "true");
     g_false_off = data_str(&x, "false");
     g_nl_off    = data_str(&x, "\n");
 
     int start_lbl = new_label(&x);
-    place_label(&x, start_lbl);   /* entry sits at offset 0 */
+    place_label(&x, start_lbl);    
 
     Fn *user_main = find_fn("main");
 
-    /* Split top-level statements into a synthetic function body. */
+     
     ASTNode **top = calloc((size_t)root->children.count + 1, sizeof(ASTNode *));
     int ntop = 0;
     if (top) {
@@ -3134,7 +3134,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
                 break;
             case NODE_VAR_DECL:
             case NODE_PTR_DECL:
-                /* collected as globals when possible; skip duplicates */
+                 
                 break;
             default:
                 top[ntop++] = c;
@@ -3145,7 +3145,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
 
     int top_lbl = new_label(&x);
 
-    /* _start: run top-level code, then user main, then exit */
+     
     if (user_main) {
         i_call(&x, top_lbl);
         i_call(&x, user_main->label);
@@ -3160,7 +3160,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     gen_synthetic(&x, "__lu_top", top, ntop, top_lbl);
     free(top);
 
-    /* User functions */
+     
     for (int i = 0; i < root->children.count; i++) {
         ASTNode *c = root->children.items[i];
         if (c->kind == NODE_FUNC_DECL) gen_function(&x, c);
@@ -3168,7 +3168,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
 
     if (x.failed) return false;
 
-    /* Patch code-relative fixups. */
+     
     for (int i = 0; i < x.ncfix; i++) {
         int at = x.cfix[i].at;
         int lbl = x.cfix[i].lbl;
@@ -3178,7 +3178,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
         memcpy(x.code.p + at, &rel, 4);
     }
 
-    /* Patch data references (RIP-relative). */
+     
     int data_off = (XV_CODE_OFF + x.code.len + XV_PAGE - 1) / XV_PAGE * XV_PAGE;
     uint64_t data_va = XV_BASE + (uint64_t)data_off;
     for (int i = 0; i < x.ndfix; i++) {
@@ -3189,7 +3189,7 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
         memcpy(x.code.p + at, &rel, 4);
     }
 
-    /* Patch compile-time pointer initialisers inside .data. */
+     
     for (int i = 0; i < x.ngdfix; i++) {
         uint64_t val = data_va + (uint64_t)x.gdfix[i].doff;
         memcpy(x.data.p + x.gdfix[i].at, &val, sizeof val);

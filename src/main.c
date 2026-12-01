@@ -56,25 +56,25 @@ static char *read_file(const char *path) {
     return buf;
 }
 
-/* Derive output path from source: "foo/bar.lu" → "foo/bar.c" */
+ 
 static char *derive_outpath(const char *src) {
     size_t len = strlen(src);
-    char *out = malloc(len + 3); /* enough for replacing .lu with .c or appending .c */
+    char *out = malloc(len + 3);  
     if (!out) { fputs("out of memory\n", stderr); exit(1); }
     strcpy(out, src);
-    /* strip .lu extension if present */
+     
     if (len > 3 && !strcmp(out + len - 3, ".lu"))
         out[len - 3] = '\0';
     strcat(out, ".c");
     return out;
 }
 
-/* ---------------------------------------------
-   "make" mode helpers
-   --------------------------------------------- */
+ 
+ 
+ 
 
-/* Pick a fresh writable path for a throw-away binary. mkstemp() is POSIX-2008
-   and stays hidden under -std=c11, so reserve the name with open(O_EXCL). */
+ 
+ 
 static bool make_temp_path(char *buf, size_t cap) {
     const char *dir = getenv("TMPDIR");
     if (!dir || !*dir) dir = "/tmp";
@@ -88,13 +88,13 @@ static bool make_temp_path(char *buf, size_t cap) {
     return false;
 }
 
-/* Run a freshly built binary and hand its exit status back to the caller.
-   stdout/stderr/stdin are inherited, so the program prints straight into the
-   terminal. A killed program reports 128+signal, like a shell does. */
+ 
+ 
+ 
 static int run_binary(const char *path) {
     char local[4096];
     const char *run_path = path;
-    if (!strchr(path, '/')) {                    /* execv() needs a path */
+    if (!strchr(path, '/')) {                     
         snprintf(local, sizeof local, "./%s", path);
         run_path = local;
     }
@@ -130,7 +130,7 @@ static int run_binary(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    const char *outfile   = NULL;   /* NULL = auto-derive */
+    const char *outfile   = NULL;    
     int         opt_lvl   = 2;
     bool        debug     = false;
     bool        dump_tok  = false;
@@ -162,9 +162,9 @@ int main(int argc, char **argv) {
 
     if (optind >= argc) { usage(argv[0]); return 1; }
 
-    /* ./luc <source.lu> [make]
-       The optional second positional must be the literal word "make".
-       Anything else keeps the old one-source-file contract. */
+     
+ 
+ 
     int  npos      = argc - optind;
     bool run_after = false;
     if (npos == 2 && strcmp(argv[optind + 1], "make") == 0) {
@@ -193,11 +193,11 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* -- Read source -- */
+     
     char *src = read_file(srcpath);
 
-    /* Every input goes through the public Lu front-end. The shared parser
-       consumes only the validated internal representation. */
+     
+ 
     char err[512];
     char *lowered = lu_lower(srcpath, src, err, sizeof err);
     free(src);
@@ -211,8 +211,8 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[luc] compiling '%s'  (Lu, O%d%s)\n",
             srcpath, opt_lvl, debug ? " debug" : "");
 
-    /* -- Lex -- */
-    extern const char *g_lu_src;   /* сырой текст для asm-блоков (parser.c) */
+     
+    extern const char *g_lu_src;    
     g_lu_src = src;
     Lexer *lexer = lexer_new(src);
     int   tok_count;
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* -- Parse -- */
+     
     ASTNode *root = parse(tokens, tok_count);
     tokens_free(tokens, tok_count);
     if (stats)
@@ -246,7 +246,7 @@ int main(int argc, char **argv) {
         return g_parse_error_count > 0 ? 1 : 0;
     }
 
-    /* If there were parse errors, don't write invalid C - fail fast. */
+     
     if (g_parse_error_count > 0) {
         fprintf(stderr, "[luc] %d parse error(s) - aborting (no output written)\n",
                 g_parse_error_count);
@@ -255,9 +255,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* -- Determine output file and backend -- */
+     
     char *auto_out = NULL;
-    bool  temp_bin = false;   /* 'make' mode: throw-away binary in $TMPDIR */
+    bool  temp_bin = false;    
     if (run_after && !outfile) {
         char tmpl[4096];
         if (!make_temp_path(tmpl, sizeof tmpl)) {
@@ -274,7 +274,7 @@ int main(int argc, char **argv) {
         temp_bin = true;
     } else if (!outfile) {
         if (backend == BACKEND_C)
-            auto_out = derive_outpath(srcpath);           /* foo.lu → foo.c */
+            auto_out = derive_outpath(srcpath);            
         else {
             size_t len = strlen(srcpath);
             auto_out = malloc(len + 1);
@@ -286,23 +286,23 @@ int main(int argc, char **argv) {
         outfile = auto_out;
     }
 
-    /* An explicit -n/-c wins; otherwise a .c output path keeps the old C
-       behaviour so existing scripts and tests keep working unchanged. */
+     
+ 
     if (backend == BACKEND_AUTO) {
         size_t olen = strlen(outfile);
         backend = (olen > 2 && !strcmp(outfile + olen - 2, ".c"))
                     ? BACKEND_C : BACKEND_NATIVE;
     }
 
-    /* -- Semantic analysis (C backend only) -- */
+     
     if (backend == BACKEND_C) {
         SymTable syms = {0};
         semantic_check(root, &syms);
         if (stats && g_parse_error_count == 0)
             fprintf(stderr, "[luc] semantic check OK (%d symbols)\n", syms.count);
 
-        /* If semantic analysis found errors (undeclared identifiers etc.),
-           the generated C won't compile - fail fast. */
+         
+ 
         if (g_parse_error_count > 0) {
             fprintf(stderr, "[luc] %d error(s) during semantic analysis - aborting\n",
                     g_parse_error_count);
@@ -313,9 +313,9 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* tensor.h is a C header with doubles and libm; the native backend has
-       neither and its generic "unknown type 'Tensor'" does not say how to
-       build the file. */
+     
+ 
+ 
     if (backend == BACKEND_NATIVE && has_tensor_import(root)) {
         fprintf(stderr,
                 "[luc] tensor.h needs the C backend:\n"
@@ -344,8 +344,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[luc] native ELF written in %.1f ms\n", ms);
         }
         if (run_after) {
-            /* Compile → run → show the program's output, then hand back its
-               own exit status so scripts and `echo $?` stay honest. */
+             
+ 
             int rc = run_binary(outfile);
             if (temp_bin) unlink(outfile);
             free(auto_out);
@@ -357,7 +357,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* -- C code generation -- */
+     
     FILE *out = fopen(outfile, "w");
     if (!out) {
         perror(outfile);
@@ -369,7 +369,7 @@ int main(int argc, char **argv) {
 
     codegen_run(root, out, opt_lvl, debug);
 
-    /* Check both earlier writes and the final buffered write on close. */
+     
     bool write_failed = ferror(out) != 0;
     if (fclose(out) != 0) write_failed = true;
     ast_free(root);
@@ -381,8 +381,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* If codegen found errors (e.g. On/ with string, Spawn/ with int),
-       the output file may be invalid - return error. */
+     
+ 
     if (g_parse_error_count > 0) {
         fprintf(stderr, "[luc] %d error(s) during code generation - output may be invalid\n",
                 g_parse_error_count);
