@@ -1,0 +1,138 @@
+incl <Uios>
+
+fn main() int {
+
+
+    var error1: int = 101
+    var suc1: int = 0
+    var error2: int = 201
+
+    var in_number: int = 0
+    var number: int = 0
+
+    var letter: int = 0
+    var in_letter: int = 0
+
+    var buf: byte[26]
+    var bufc: byte[26]
+
+    set buf[0] = 97
+    set buf[1] = 98
+    set buf[2] = 99
+    set buf[3] = 43
+    set buf[4] = 52
+    set buf[5] = 53
+  
+
+    var i: int = 0
+
+    while i < 6 {
+        var recognized: int = 0
+
+
+
+            if in_number == 1 {
+            if buf[i] < 48 || buf[i] > 57 {
+                out << "NUMBER: " << number << endl
+                set number = 0
+                set in_number = 0
+            }
+        }
+       
+        if in_letter == 1 {
+            if buf[i] < 97 || buf[i] > 122 {
+                out << "IDENTIFIER: "
+                var j: int = 0
+                while j < letter {
+                    out << bufc[j]
+                    set j = j + 1
+                } out << endl
+                set letter = 0
+                set in_letter = 0
+            }
+        }
+        if buf[i] >= 97 && buf[i] <= 122 {
+            set bufc[letter] = buf[i]
+            set letter = letter + 1
+            set in_letter = 1
+            set recognized = 1
+
+        }
+
+    
+
+        if buf[i] >= 65 && buf[i] <= 90 {
+            out << "LETTER" << endl
+            set recognized = 1
+        }
+    
+        if buf[i] >= 48 && buf[i] <= 57 {
+            set number = number * 10 + (buf[i] - 48)
+            set in_number = 1
+            set recognized = 1
+        }
+
+
+
+    match buf[i] {
+    case 32 {
+        out << "SPACE" << endl
+        set recognized = 1
+    }
+
+    case 43 {
+        out << "PLUS" << endl
+        set recognized = 1
+    }
+
+    case 45 {
+        out << "MINUS" << endl
+        set recognized = 1
+    }
+
+    case 61 {
+        out << "ASSIGN" << endl
+        set recognized = 1
+    }
+
+    else {
+        if recognized == 0 {
+            out << error1 << endl
+            ret 1
+        }
+    }
+}
+        set i = i + 1
+    }
+
+    
+    if in_number == 1 {
+        out << "NUMBER: " << number << endl
+    }
+    
+    if in_letter == 1 {
+        out << "IDENTIFIER:  "
+        var j: int = 0
+        while j < letter {
+        out << bufc[j] 
+        set j = j + 1
+        }
+        set letter = 0
+        set in_letter = 0
+        } out << endl
+        
+    
+
+    out << suc1 << endl
+    out << number << endl
+    out << bufc[0] << endl
+    out << bufc[1] << endl
+    out << bufc[2] << endl
+    out << letter << endl
+
+    
+
+
+    ret 0
+}
+ 

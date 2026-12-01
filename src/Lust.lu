@@ -1,0 +1,26 @@
+Lu
+
+incl <Uios>
+
+fn main() -> int {
+    var a: int = 0
+    var b: int = 0
+
+    Uout << "Enter A: "
+    Uin >> a
+
+    Uout << "Enter B: "
+    Uin >> b
+
+    Uout << "Sum: " << a + b << Uendl
+    Uout << "Difference: " << a - b << Uendl
+    Uout << "Product: " << a * b << Uendl
+
+    if b != 0 {
+        Uout << "Division: " << a / b << Uendl
+    } else {
+        Uerr << "Division by zero!" << Uendl
+    }
+
+    ret 0
+}
