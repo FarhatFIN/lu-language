@@ -389,6 +389,7 @@ fn native_call(x: ptr/X86, n: ptr/AstNode) {
     vid s: ptr/Analysis = x.sem
     vid callee: ptr/AstNode = at(s,n.first)
     var count: int = 0
+    if n.symbol == 0 && n.ty == T_STR { native_value(x,n.last,T_STR) return }
     // A caller-owned result slot keeps aggregate returns valid after leave.
     if n.ty > TYPE_BASE {
         location(x,frame_slot(x,native_size(x,n.ty)))

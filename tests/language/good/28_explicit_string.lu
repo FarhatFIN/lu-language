@@ -1,33 +1,33 @@
 include <Uios>
 
-vid answer: string = 42
-vid enabled: string = true
+vid answer: string = string(42)
+vid enabled: string = string(true)
 
 fn as_text(n: int64) string {
-    vid text: string = n
+    vid text: string = string(n)
     return text
 }
 
 fn main() int {
-    vid a: string = 42
-    vid b: string = true
-    var c: string = byte(255)
+    vid a: string = string(42)
+    vid b: string = string(true)
+    var c: string = string(byte(255))
     out << answer << " " << enabled << " " << a << " " << b << " " << c << endl
-    set c = 4 > 7
+    set c = string(4 > 7)
     out << c << " "
-    set c = 6 * 7
+    set c = string(6 * 7)
     out << c << endl
     vid first: string = as_text(0 - 123)
     var i: int = 0
     while i < 2500 {
-        set c = i
+        set c = string(i)
         set i = i + 1
     }
     out << first << " " << c << " " << as_text(0) << endl
     vid big: int64 = int64(9223372036854775807)
     out << as_text(big) << " " << as_text(-big - 1) << endl
-    var arr: string[3] = [1, false, "ok"]
-    set arr[0] = -9
+    var arr: string[3] = [string(1), str(false), string("ok")]
+    set arr[0] = string(-9)
     out << arr[0] << " " << arr[1] << " " << arr[2] << endl
     return 0
 }

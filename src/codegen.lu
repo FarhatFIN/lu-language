@@ -74,6 +74,7 @@ fn emit_call(s: ptr/Analysis, n: ptr/AstNode) {
             set comma = true
         }
     } else {
+        if n.ty == T_STR { emit_value(s,n.last,T_STR) return }
         if named(s,n.first,"Alloc") {
             out << "calloc("
             emit_expr(s,n.last)

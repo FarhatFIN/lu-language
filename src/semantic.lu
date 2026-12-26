@@ -349,6 +349,15 @@ fn check_call(s: ptr/Analysis, id: int, expected: int) int {
         return at(s,target).ty
     }
     vid cast_type: int = primitive(s,name)
+    if cast_type == T_STR {
+        if count != 1 { problem(s,name,"string conversion expects one argument") return 0 }
+        vid from_type: int = at(s,call.last).ty
+        if from_type != T_STR && from_type != T_INT && from_type != T_I64 && from_type != T_BYTE && from_type != T_BOOL {
+            problem(s,name,"string conversion requires an integer, byte, bool or string")
+            return 0
+        }
+        return T_STR
+    }
     if cast_type >= T_INT && cast_type <= T_BOOL && count == 1 { return cast_type }
     if named(s,name,"syscall") && count >= 1 && count <= 7 { return T_INT }
     if named(s,name,"Alloc") && count == 1 && expected < 0 {

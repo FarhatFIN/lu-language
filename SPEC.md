@@ -208,7 +208,7 @@ and booleans become `"true"` or `"false"`. For example, `vid s: string = 42`
 stores `"42"`. Global declarations support integer and boolean literals.
 Function arguments still require the declared type. Runtime number strings
 remain valid until process exit, so repeated conversions consume memory.
-See `tests/language/good/28_auto_string.lu`.
+See `tests/language/good/28_explicit_string.lu`.
 
 `auto` is not implemented (U-03); the type annotation is always
 required ("missing type for 'x'", `tests/language/bad/19_missing_type.lu`).
