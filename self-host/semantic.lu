@@ -1,0 +1,633 @@
+include <source>
+include <parser>
+
+// Named types use their declaration ID plus TYPE_BASE, pointers negate the
+// element type and fixed arrays add ARRAY_BASE. Zero means no resolved type.
+vid T_VOID: int = 1
+vid T_INT: int = 2
+vid T_I64: int = 3
+vid T_BYTE: int = 4
+vid T_BOOL: int = 5
+vid T_STR: int = 6
+vid T_TENSOR: int = 7
+vid T_FLOAT: int = 8
+vid TYPE_BASE: int = 10
+vid ARRAY_BASE: int = 100000000
+
+struct Analysis {
+    pub sources: ptr/Sources
+    pub nodes: ptr/AstNode
+    pub src: ptr/byte
+    pub top: int
+    pub scope: int
+    pub owner: int
+    pub result: int
+    pub entry: int
+    pub loops: int
+    pub deleted_head: int
+    pub tensor: bool
+    pub failed: bool
+}
+
+fn at(s: ptr/Analysis, id: int) ptr/AstNode {
+    vid nodes: ptr/AstNode = s.nodes
+    return &nodes[id]
+}
+
+fn first(s: ptr/Analysis, id: int) int {
+    if id == 0 { return 0 }
+    return at(s, id).first
+}
+
+fn next_id(s: ptr/Analysis, id: int) int {
+    if id == 0 { return 0 }
+    return at(s, id).next
+}
+
+fn named(s: ptr/Analysis, id: int, word: str) bool {
+    if id == 0 { return false }
+    vid a: ptr/AstNode = at(s, id)
+    return lex_word(s.src, a.start, a.length, word)
+}
+
+fn same_name(s: ptr/Analysis, x: int, y: int) bool {
+    vid a: ptr/AstNode = at(s, x)
+    vid b: ptr/AstNode = at(s, y)
+    if a.length != b.length { return false }
+    vid src: ptr/byte = s.src
+    var i: int = 0
+    while i < a.length {
+        if src[a.start + i] != src[b.start + i] { return false }
+        set i = i + 1
+    }
+    return true
+}
+
+fn problem(s: ptr/Analysis, id: int, message: str) {
+    if s.failed { return }
+    set s.failed = true
+    vid n: ptr/AstNode = at(s, id)
+    vid src: ptr/byte = s.src
+    source_error(s.sources,n.line,n.col,message)
+    err << " near '"
+    err.put_bytes(&src[n.start], n.length)
+    err << "'" << endl
+}
+
+fn decl_name(s: ptr/Analysis, id: int) int {
+    vid n: ptr/AstNode = at(s, id)
+    if n.kind == "PACK" { return next_id(s, n.first) }
+    if n.kind == "BIT_FIELD" { return next_id(s, n.first) }
+    if n.kind == "PARAM" || n.kind == "PRIVATE_FIELD" || n.kind == "PUBLIC_FIELD" { return id }
+    return n.first
+}
+
+fn lookup(s: ptr/Analysis, name: int) int {
+    var id: int = s.scope
+    while id != 0 {
+        if same_name(s, name, decl_name(s, id)) { return id }
+        set id = at(s, id).previous
+    }
+    return 0
+}
+
+fn declare(s: ptr/Analysis, id: int) {
+    vid name: int = decl_name(s, id)
+    if lookup(s, name) != 0 { problem(s, name, "redeclaration") }
+    var n: ptr/AstNode = at(s, id)
+    set n.previous = s.scope
+    set s.scope = id
+}
+
+fn primitive(s: ptr/Analysis, id: int) int {
+    if named(s,id,"int") { return T_INT }
+    if named(s,id,"int64") { return T_I64 }
+    if named(s,id,"bool") { return T_BOOL }
+    if named(s,id,"byte") || named(s,id,"char") { return T_BYTE }
+    if named(s,id,"str") || named(s,id,"string") { return T_STR }
+    if named(s,id,"void") { return T_VOID }
+    if s.tensor && named(s,id,"Tensor") { return T_TENSOR }
+    if s.tensor && named(s,id,"float") { return T_FLOAT }
+    return 0
+}
+
+fn resolve_type(s: ptr/Analysis, id: int) int {
+    var n: ptr/AstNode = at(s,id)
+    if n.kind == "POINTER_TYPE" { return -resolve_type(s,n.first) }
+    if n.kind == "ARRAY_TYPE" {
+        if at(s,n.last).number <= 0 { problem(s,id,"invalid array size") }
+        return ARRAY_BASE + resolve_type(s,n.first)
+    }
+    vid basic: int = primitive(s,id)
+    if basic != 0 { return basic }
+    var item: int = s.top
+    while item != 0 {
+        vid def: ptr/AstNode = at(s,item)
+        if def.kind == "STRUCT" || def.kind == "PACK" {
+            if same_name(s,decl_name(s,item),id) { return item + TYPE_BASE }
+        }
+        set item = def.next
+    }
+    problem(s,id,"unknown type")
+    return 0
+}
+
+fn owner_id(ty: int) int {
+    var base: int = ty
+    if base < 0 { set base = -base }
+    if base <= TYPE_BASE || base >= ARRAY_BASE { return 0 }
+    return base - TYPE_BASE
+}
+
+fn member(s: ptr/Analysis, owner: int, name: int, word: str) int {
+    if owner == 0 { return 0 }
+    var field: int = next_id(s,decl_name(s,owner))
+    while field != 0 {
+        vid key: int = decl_name(s,field)
+        if name == 0 {
+            if named(s,key,word) { return field }
+        } else {
+            if same_name(s,key,name) { return field }
+        }
+        set field = next_id(s,field)
+    }
+    return 0
+}
+
+fn numeric(ty: int) bool {
+    return ty == T_INT || ty == T_I64 || ty == T_BYTE || ty == T_FLOAT
+}
+
+fn compatible(dst: int, src: int) bool {
+    if dst == src { return true }
+    if dst == T_FLOAT && numeric(src) { return true }
+    return src == T_INT && (dst == T_I64 || dst == T_BYTE)
+}
+
+fn assignable(dst: int, src: int) bool {
+    if dst == T_STR && (numeric(src) || src == T_BOOL) { return true }
+    return compatible(dst,src)
+}
+
+fn signature(s: ptr/Analysis, id: int, owner: int) {
+    var fn_node: ptr/AstNode = at(s,id)
+    var pos: int = next_id(s,fn_node.first)
+    if owner != 0 && !named(s,pos,"self") { problem(s,id,"method needs self as first parameter") }
+    while at(s,pos).kind == "PARAM" {
+        var param: ptr/AstNode = at(s,pos)
+        if param.first == 0 {
+            set param.ty = 0 - TYPE_BASE - owner
+        } else { set param.ty = resolve_type(s,param.first) }
+        set pos = param.next
+    }
+    set fn_node.ty = T_VOID
+    if pos != fn_node.last { set fn_node.ty = resolve_type(s,pos) }
+    if owner == 0 && named(s,fn_node.first,"main") {
+        if at(s,next_id(s,fn_node.first)).kind == "PARAM" || (fn_node.ty != T_INT && fn_node.ty != T_VOID) {
+            problem(s,id,"invalid main signature")
+        }
+        set s.entry = id
+    }
+}
+
+fn prepare(s: ptr/Analysis) {
+    var id: int = s.top
+    while id != 0 && !s.failed {
+        var n: ptr/AstNode = at(s,id)
+        if n.kind != "INCLUDE" { declare(s,id) }
+        if n.kind == "FUNCTION" { signature(s,id,0) }
+        if n.kind == "VID" { set n.ty = resolve_type(s,next_id(s,n.first)) }
+        if n.kind == "STRUCT" || n.kind == "PACK" {
+            var field: int = next_id(s,decl_name(s,id))
+            while field != 0 {
+                var f: ptr/AstNode = at(s,field)
+                if member(s,id,decl_name(s,field),"") != field { problem(s,field,"duplicate member") }
+                if f.kind == "FUNCTION" { signature(s,field,id) }
+                else {
+                    var type_id: int = f.first
+                    if f.kind == "BIT_FIELD" { set type_id = next_id(s,decl_name(s,field)) }
+                    set f.ty = resolve_type(s,type_id)
+                }
+                set field = f.next
+            }
+        }
+        set id = n.next
+    }
+}
+
+fn stream_method(ty: int, reading: bool) str {
+    if reading {
+        if ty == T_INT { return "get_int" }
+        if ty == T_I64 { return "get_i64" }
+        if ty == T_BOOL { return "get_bool" }
+        if ty == T_BYTE { return "get_byte" }
+    } else {
+        if ty == T_STR { return "put_str" }
+        if ty == T_INT { return "put_int" }
+        if ty == T_I64 { return "put_i64" }
+        if ty == T_BOOL { return "put_bool" }
+        if ty == T_BYTE { return "put_byte" }
+        if ty < 0 { return "put_ptr" }
+    }
+    return ""
+}
+
+fn library_result(s: ptr/Analysis, name: int, count: int) int {
+    if count == 2 && named(s,name,"tensor_zeros") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_ones") { return T_TENSOR }
+    if count == 3 && named(s,name,"tensor_full") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_eye") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_copy") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_add") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_sub") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_mul") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_div") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_scale") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_matmul") { return T_TENSOR }
+    if count == 2 && named(s,name,"tensor_matvec") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_transpose") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_abs") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_relu") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_sigmoid") { return T_TENSOR }
+    if count == 1 && named(s,name,"tensor_tanh") { return T_TENSOR }
+    if count == 3 && named(s,name,"tensor_clip") { return T_TENSOR }
+    if count == 3 && named(s,name,"tensor_get") { return T_FLOAT }
+    if count == 4 && named(s,name,"tensor_set") { return T_VOID }
+    if count == 2 && named(s,name,"tensor_fill") { return T_VOID }
+    if count == 2 && named(s,name,"tensor_dot") { return T_FLOAT }
+    if count == 1 && named(s,name,"tensor_sum") { return T_FLOAT }
+    if count == 1 && named(s,name,"tensor_max") { return T_FLOAT }
+    if count == 1 && named(s,name,"tensor_min") { return T_FLOAT }
+    if count == 1 && named(s,name,"tensor_argmax") { return T_INT }
+    if count == 1 && named(s,name,"tensor_mean") { return T_FLOAT }
+    if count == 1 && named(s,name,"tensor_rows") { return T_INT }
+    if count == 1 && named(s,name,"tensor_cols") { return T_INT }
+    if count == 1 && named(s,name,"tensor_print") { return T_VOID }
+    if count == 1 && named(s,name,"tensor_free") { return T_VOID }
+    return 0
+}
+
+fn check_call(s: ptr/Analysis, id: int, expected: int) int {
+    var call: ptr/AstNode = at(s,id)
+    vid name: int = call.first
+    vid callee: ptr/AstNode = at(s,name)
+    var target: int = 0
+    var param: int = 0
+    if callee.kind == "FIELD" {
+        vid recv: int = infer(s,callee.first,0)
+        set target = member(s,owner_id(recv),callee.last,"")
+        if target == 0 { problem(s,callee.last,"unknown method") }
+    } else {
+        if callee.kind != "IDENT" { problem(s,name,"invalid call target") }
+        set target = lookup(s,name)
+    }
+    if target != 0 {
+        if at(s,target).kind != "FUNCTION" { problem(s,name,"not callable") }
+        set param = next_id(s,first(s,target))
+        if callee.kind == "FIELD" { set param = next_id(s,param) }
+    }
+    var arg: int = callee.next
+    var count: int = 0
+    while arg != 0 && !s.failed {
+        vid actual: int = infer(s,arg,0)
+        if target != 0 {
+            if param == 0 || at(s,param).kind != "PARAM" {
+                problem(s,name,"too many arguments")
+            } else {
+                if !compatible(at(s,param).ty,actual) { problem(s,arg,"argument type mismatch") }
+                set param = next_id(s,param)
+            }
+        }
+        set count = count + 1
+        set arg = next_id(s,arg)
+    }
+    if s.failed { return 0 }
+    set call.symbol = target
+    if target != 0 {
+        if param != 0 && at(s,param).kind == "PARAM" { problem(s,name,"missing argument") }
+        return at(s,target).ty
+    }
+    vid cast_type: int = primitive(s,name)
+    if cast_type >= T_INT && cast_type <= T_BOOL && count == 1 { return cast_type }
+    if named(s,name,"syscall") && count >= 1 && count <= 7 { return T_INT }
+    if named(s,name,"Alloc") && count == 1 && expected < 0 {
+        if !numeric(at(s,call.last).ty) { problem(s,id,"expected allocation size") }
+        return expected
+    }
+    if (named(s,name,"Memset") || named(s,name,"Memcpy")) && count == 3 {
+        vid destination: ptr/AstNode = at(s,callee.next)
+        vid source_type: int = at(s,destination.next).ty
+        if destination.ty >= 0 { problem(s,callee.next,"expected destination pointer") }
+        if named(s,name,"Memcpy") {
+            if source_type >= 0 { problem(s,destination.next,"expected source pointer") }
+        } else if !numeric(source_type) { problem(s,destination.next,"expected byte value") }
+        if !numeric(at(s,call.last).ty) { problem(s,call.last,"expected byte count") }
+        return T_VOID
+    }
+    if s.tensor {
+        vid result: int = library_result(s,name,count)
+        if result != 0 { return result }
+    }
+    problem(s,name,"unknown function or invalid argument count")
+    return 0
+}
+
+fn check_binary(s: ptr/Analysis, id: int) int {
+    var n: ptr/AstNode = at(s,id)
+    vid op: str = n.token_kind
+    vid a: int = infer(s,n.first,0)
+    vid b: int = infer(s,n.last,0)
+    if s.failed { return 0 }
+    if op == "IN" {
+        if b < ARRAY_BASE || b - ARRAY_BASE > T_STR || !compatible(b - ARRAY_BASE,a) { problem(s,id,"invalid membership test") }
+        return T_BOOL
+    }
+    if op == "LSHIFT" || op == "RSHIFT" {
+        vid owner: int = owner_id(a)
+        if owner != 0 {
+            vid method: int = member(s,owner,0,stream_method(b,op == "RSHIFT"))
+            if method == 0 { problem(s,id,"unsupported stream operation") return 0 }
+            if op == "RSHIFT" { check_place(s,n.last) }
+            set n.symbol = method
+            return at(s,method).ty
+        }
+    }
+    if op == "AND" || op == "OR" {
+        if a != T_BOOL || b != T_BOOL { problem(s,id,"logical operands must be bool") }
+        return T_BOOL
+    }
+    if op == "EQ" || op == "NEQ" {
+        if a != b && !(numeric(a) && numeric(b)) { problem(s,id,"incompatible comparison") }
+        return T_BOOL
+    }
+    if !numeric(a) || !numeric(b) { problem(s,id,"operator needs numeric operands") }
+    if op == "LT" || op == "GT" || op == "LE" || op == "GE" { return T_BOOL }
+    if a == T_FLOAT || b == T_FLOAT { return T_FLOAT }
+    if a == T_I64 || b == T_I64 { return T_I64 }
+    return T_INT
+}
+
+fn check_expr(s: ptr/Analysis, id: int, expected: int) int {
+    var n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "INT" { return T_INT }
+    if k == "STR" { return T_STR }
+    if k == "BOOL" { return T_BOOL }
+    if k == "IDENT" {
+        vid decl: int = lookup(s,id)
+        if decl == 0 { problem(s,id,"undeclared name") return 0 }
+        vid def: ptr/AstNode = at(s,decl)
+        if def.deleted { problem(s,id,"use after Del") }
+        if def.kind == "FUNCTION" || def.kind == "STRUCT" || def.kind == "PACK" { problem(s,id,"expected value") }
+        set n.symbol = decl
+        return def.ty
+    }
+    if k == "CALL" { return check_call(s,id,expected) }
+    if k == "BINARY" { return check_binary(s,id) }
+    if k == "UNARY" {
+        vid operand: int = infer(s,n.first,0)
+        if n.token_kind == "AMP" {
+            vid place: str = at(s,n.first).kind
+            if place != "IDENT" && place != "FIELD" && place != "INDEX" {
+                problem(s,id,"expected addressable expression")
+            }
+            return -operand
+        }
+        if n.token_kind == "BANG" {
+            if operand != T_BOOL { problem(s,id,"expected bool") }
+            return T_BOOL
+        }
+        if !numeric(operand) { problem(s,id,"expected number") }
+        return operand
+    }
+    if k == "FIELD" {
+        vid recv: int = infer(s,n.first,0)
+        vid owner: int = owner_id(recv)
+        vid field: int = member(s,owner,n.last,"")
+        if field == 0 { problem(s,n.last,"unknown field") return 0 }
+        vid member_def: ptr/AstNode = at(s,field)
+        if member_def.kind == "PRIVATE_FIELD" && s.owner != owner { problem(s,n.last,"private field") }
+        if member_def.kind == "FUNCTION" { problem(s,n.last,"method requires call") }
+        set n.symbol = field
+        return member_def.ty
+    }
+    if k == "INDEX" {
+        vid base: int = infer(s,n.first,0)
+        if !numeric(infer(s,n.last,0)) { problem(s,id,"invalid index") }
+        if base < 0 { return -base }
+        if base >= ARRAY_BASE { return base - ARRAY_BASE }
+        if base == T_STR { return T_BYTE }
+        problem(s,id,"not indexable")
+    }
+    if k == "ARRAY" {
+        var elem: int = expected - ARRAY_BASE
+        var item: int = n.first
+        var count: int = 0
+        while item != 0 && !s.failed {
+            vid ty: int = infer(s,item,elem)
+            if elem < 0 { set elem = ty }
+            if !assignable(elem,ty) { problem(s,item,"array element type mismatch") }
+            set item = next_id(s,item)
+            set count = count + 1
+        }
+        if elem <= 0 { problem(s,id,"cannot infer empty array") }
+        set n.number = int64(count)
+        return ARRAY_BASE + elem
+    }
+    problem(s,id,"invalid expression")
+    return 0
+}
+
+fn infer(s: ptr/Analysis, id: int, expected: int) int {
+    if s.failed || id == 0 { return 0 }
+    var n: ptr/AstNode = at(s,id)
+    set n.ty = check_expr(s,id,expected)
+    return n.ty
+}
+
+fn check_place(s: ptr/Analysis, id: int) {
+    var pos: int = id
+    while !s.failed {
+        vid n: ptr/AstNode = at(s,pos)
+        if n.kind == "IDENT" {
+            if at(s,n.symbol).kind == "VID" { problem(s,pos,"cannot assign to immutable binding") }
+            return
+        }
+        if n.kind != "FIELD" && n.kind != "INDEX" { problem(s,pos,"expected writable destination") return }
+        set pos = n.first
+        if at(s,pos).ty < 0 { return }
+    }
+}
+
+fn check_binding(s: ptr/Analysis, id: int, global: bool) {
+    var n: ptr/AstNode = at(s,id)
+    vid type_id: int = next_id(s,n.first)
+    set n.ty = resolve_type(s,type_id)
+    if n.ty == T_VOID { problem(s,id,"void binding") }
+    vid init: int = next_id(s,type_id)
+    if init != 0 {
+        vid ty: int = infer(s,init,n.ty)
+        if !assignable(n.ty,ty) { problem(s,init,"initializer type mismatch") }
+        if n.ty >= ARRAY_BASE && at(s,init).kind != "ARRAY" {
+            problem(s,init,"expected array literal")
+        }
+        if n.ty >= ARRAY_BASE && at(s,init).number > at(s,at(s,type_id).last).number {
+            problem(s,init,"too many array elements")
+        }
+    }
+    if !global { declare(s,id) }
+}
+
+fn restore_deleted(s: ptr/Analysis, mark: int) {
+    while s.deleted_head != mark {
+        vid deletion: ptr/AstNode = at(s,s.deleted_head)
+        var def: ptr/AstNode = at(s,at(s,deletion.first).symbol)
+        set def.deleted = false
+        set s.deleted_head = deletion.previous
+    }
+}
+
+fn check_stmt(s: ptr/Analysis, id: int) bool {
+    if s.failed || id == 0 { return false }
+    var n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "BLOCK" {
+        vid saved: int = s.scope
+        var child: int = n.first
+        var returns: bool = false
+        while child != 0 && !s.failed {
+            if check_stmt(s,child) { set returns = true }
+            set child = next_id(s,child)
+        }
+        set s.scope = saved
+        return returns
+    }
+    if k == "VID" || k == "VAR" { check_binding(s,id,false) return false }
+    if k == "RETURN" {
+        var value: int = T_VOID
+        if n.first != 0 { set value = infer(s,n.first,s.result) }
+        if !compatible(s.result,value) || (n.first != 0 && s.result == T_VOID) {
+            problem(s,id,"return type mismatch")
+        }
+        return true
+    }
+    if k == "SET" {
+        vid dst: int = infer(s,n.first,0)
+        if dst >= ARRAY_BASE { problem(s,id,"assign individual array elements") }
+        check_place(s,n.first)
+        vid src: int = infer(s,n.last,dst)
+        if !assignable(dst,src) { problem(s,id,"assignment type mismatch") }
+        return false
+    }
+    if k == "DEL" {
+        vid pointer_type: int = infer(s,n.first,0)
+        if pointer_type >= 0 || at(s,n.first).kind != "IDENT" { problem(s,id,"Del needs pointer variable") }
+        if !s.failed {
+            var def: ptr/AstNode = at(s,at(s,n.first).symbol)
+            set def.deleted = true
+            set n.previous = s.deleted_head
+            set s.deleted_head = id
+        }
+        return false
+    }
+    if k == "IF" {
+        if infer(s,n.first,0) != T_BOOL { problem(s,id,"condition must be bool") }
+        vid yes: int = next_id(s,n.first)
+        vid mark: int = s.deleted_head
+        vid left: bool = check_stmt(s,yes)
+        if left { restore_deleted(s,mark) }
+        vid right_mark: int = s.deleted_head
+        vid right: bool = check_stmt(s,next_id(s,yes))
+        if right { restore_deleted(s,right_mark) }
+        return left && right
+    }
+    if k == "MATCH" {
+        vid ty: int = infer(s,n.first,0)
+        var arm: int = next_id(s,n.first)
+        var fallback: bool = false
+        var complete: bool = true
+        while arm != 0 && !s.failed {
+            vid branch: ptr/AstNode = at(s,arm)
+            if branch.kind == "ELSE" { set fallback = true }
+            else {
+                if !compatible(ty,infer(s,branch.first,ty)) { problem(s,arm,"case type mismatch") }
+            }
+            if !check_stmt(s,branch.last) { set complete = false }
+            set arm = branch.next
+        }
+        if !fallback && ty != T_BOOL { problem(s,id,"match needs an else branch") }
+        return fallback && complete
+    }
+    if k == "WHILE" || k == "LOOP" || k == "FOR" {
+        vid loop_scope: int = s.scope
+        if k == "FOR" {
+            vid iterable: int = next_id(s,n.first)
+            vid seq: ptr/AstNode = at(s,iterable)
+            if seq.kind == "RANGE" {
+                if !numeric(infer(s,seq.first,0)) || !numeric(infer(s,seq.last,0)) { problem(s,id,"invalid range") }
+                set n.ty = T_INT
+            } else {
+                set n.ty = infer(s,iterable,0) - ARRAY_BASE
+                if n.ty <= 0 { problem(s,id,"expected array") }
+            }
+            declare(s,id)
+        } else {
+            vid cond: int = infer(s,n.first,0)
+            if k == "WHILE" && cond != T_BOOL { problem(s,id,"condition must be bool") }
+            if k == "LOOP" && !numeric(cond) { problem(s,id,"expected loop count") }
+        }
+        set s.loops = s.loops + 1
+        check_stmt(s,n.last)
+        set s.loops = s.loops - 1
+        set s.scope = loop_scope
+        return false
+    }
+    if k == "BREAK" || k == "CONTINUE" {
+        if s.loops == 0 { problem(s,id,"outside loop") }
+        return false
+    }
+    infer(s,id,0)
+    return false
+}
+
+fn check_function(s: ptr/Analysis, id: int, owner: int) {
+    vid saved: int = s.scope
+    vid n: ptr/AstNode = at(s,id)
+    set s.owner = owner
+    set s.result = n.ty
+    var param: int = next_id(s,n.first)
+    while at(s,param).kind == "PARAM" && !s.failed {
+        declare(s,param)
+        set param = next_id(s,param)
+    }
+    if !check_stmt(s,n.last) && s.result != T_VOID { problem(s,n.first,"missing return") }
+    set s.scope = saved
+}
+
+fn analyze(s: ptr/Analysis, tree: ptr/Ast) bool {
+    set s.nodes = tree.nodes
+    set s.src = tree.source
+    set s.top = first(s,tree.root)
+    set s.failed = false
+    set s.scope = 0
+    set s.entry = 0
+    set s.owner = 0
+    set s.loops = 0
+    set s.deleted_head = 0
+    prepare(s)
+    var id: int = s.top
+    while id != 0 && !s.failed {
+        vid n: ptr/AstNode = at(s,id)
+        if n.kind == "VID" { check_binding(s,id,true) }
+        if n.kind == "FUNCTION" { check_function(s,id,0) }
+        if n.kind == "STRUCT" {
+            var f: int = next_id(s,n.first)
+            while f != 0 && !s.failed {
+                if at(s,f).kind == "FUNCTION" { check_function(s,f,id) }
+                set f = next_id(s,f)
+            }
+        }
+        set id = n.next
+    }
+    return !s.failed
+}

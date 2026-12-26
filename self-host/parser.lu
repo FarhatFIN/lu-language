@@ -1,0 +1,443 @@
+include <ast>
+
+// The parser owns one lookahead token. A failed parse keeps the first
+// diagnostic at that token and stops advancing.
+struct Parser {
+    pub lex: ptr/Lexer
+    pub token: ptr/Token
+    pub tree: ptr/Ast
+    pub kind: str
+    pub previous_line: int
+    pub depth: int
+    pub failed: bool
+    pub message: str
+}
+
+fn parse_error(p: ptr/Parser, message: str) {
+    if !p.failed {
+        set p.failed = true
+        set p.message = message
+    }
+}
+
+fn advance(p: ptr/Parser) {
+    if p.failed { return }
+    vid t: ptr/Token = p.token
+    set p.previous_line = t.line
+    lexer_next(p.lex, t)
+    set p.kind = t.kind
+    if t.kind == "ERROR" { parse_error(p, t.message) }
+}
+
+fn accept(p: ptr/Parser, kind: str) bool {
+    if p.failed || p.kind != kind { return false }
+    advance(p)
+    return true
+}
+
+fn expect(p: ptr/Parser, kind: str) {
+    if accept(p, kind) { return }
+    if kind == "IN" { parse_error(p, "expected 'in'") }
+    if kind == "COLON" { parse_error(p, "expected ':'") }
+    if kind == "COMMA" { parse_error(p, "expected ','") }
+    if kind == "LPAREN" { parse_error(p, "expected '('") }
+    if kind == "RPAREN" { parse_error(p, "expected ')'") }
+    if kind == "LBRACE" { parse_error(p, "expected '{'") }
+    if kind == "RBRACE" { parse_error(p, "expected '}'") }
+    if kind == "RBRACKET" { parse_error(p, "expected ']'") }
+    if kind == "PTR_SLASH" { parse_error(p, "expected '/'") }
+    if kind == "ASSIGN" { parse_error(p, "expected '='") }
+    if kind == "DOTDOT" { parse_error(p, "expected '..'") }
+    if kind == "LT" { parse_error(p, "expected include path") }
+    parse_error(p, kind)
+}
+
+fn take_node(p: ptr/Parser, kind: str) int {
+    if p.failed { return 0 }
+    vid id: int = ast_new(p.tree, kind, p.token)
+    if id == 0 { parse_error(p, "AST capacity exceeded") }
+    advance(p)
+    return id
+}
+
+fn is_name(p: ptr/Parser) bool {
+    return p.kind == "IDENT" || p.kind == "IN"
+}
+
+fn word_at(p: ptr/Parser, word: str) bool {
+    vid t: ptr/Token = p.token
+    vid l: ptr/Lexer = p.lex
+    return is_name(p) && lex_word(l.source, t.start, t.length, word)
+}
+
+fn name_node(p: ptr/Parser, kind: str) int {
+    if !is_name(p) { parse_error(p, "expected identifier") }
+    return take_node(p, kind)
+}
+
+fn parse_type(p: ptr/Parser) int {
+    if word_at(p, "ptr") {
+        vid pointer: int = take_node(p, "POINTER_TYPE")
+        expect(p, "PTR_SLASH")
+        ast_append(p.tree, pointer, name_node(p, "TYPE"))
+        return pointer
+    }
+    vid base: int = name_node(p, "TYPE")
+    if p.kind == "LBRACKET" {
+        vid array: int = take_node(p, "ARRAY_TYPE")
+        ast_append(p.tree, array, base)
+        if p.kind != "INT" { parse_error(p, "expected array length") }
+        ast_append(p.tree, array, take_node(p, "INT"))
+        expect(p, "RBRACKET")
+        return array
+    }
+    return base
+}
+
+fn precedence(p: ptr/Parser) int {
+    vid op: str = p.kind
+    if op == "OR" { return 1 }
+    if op == "AND" { return 2 }
+    if op == "IN" {
+        vid t: ptr/Token = p.token
+        if t.line != p.previous_line { return 0 }
+        return 3
+    }
+    if op == "EQ" || op == "NEQ" { return 3 }
+    if op == "LT" || op == "LE" || op == "GT" || op == "GE" { return 4 }
+    if op == "LSHIFT" || op == "RSHIFT" { return 5 }
+    if op == "PLUS" || op == "MINUS" { return 6 }
+    if op == "STAR" || op == "SLASH" || op == "PERCENT" { return 7 }
+    return 0
+}
+
+fn expression_list(p: ptr/Parser, owner: int, closing: str) {
+    if accept(p, closing) { return }
+    while !p.failed {
+        ast_append(p.tree, owner, expression(p, 1))
+        if accept(p, closing) { return }
+        expect(p, "COMMA")
+    }
+}
+
+fn primary(p: ptr/Parser) int {
+    if is_name(p) { return take_node(p, "IDENT") }
+    if p.kind == "INT" || p.kind == "STR" || p.kind == "BOOL" {
+        return take_node(p, p.kind)
+    }
+    if accept(p, "LPAREN") {
+        vid inner: int = expression(p, 1)
+        expect(p, "RPAREN")
+        return inner
+    }
+    if p.kind == "LBRACKET" {
+        vid array: int = take_node(p, "ARRAY")
+        expression_list(p, array, "RBRACKET")
+        return array
+    }
+    parse_error(p, "expected expression")
+    return 0
+}
+
+fn postfix(p: ptr/Parser, base: int, calls: bool) int {
+    var left: int = base
+    while !p.failed {
+        if p.kind == "DOT" {
+            vid field: int = take_node(p, "FIELD")
+            ast_append(p.tree, field, left)
+            ast_append(p.tree, field, name_node(p, "IDENT"))
+            set left = field
+            continue
+        }
+        if p.kind == "LBRACKET" {
+            vid index_node: int = take_node(p, "INDEX")
+            ast_append(p.tree, index_node, left)
+            ast_append(p.tree, index_node, expression(p, 1))
+            expect(p, "RBRACKET")
+            set left = index_node
+            continue
+        }
+        if calls && p.kind == "LPAREN" {
+            vid call: int = take_node(p, "CALL")
+            ast_append(p.tree, call, left)
+            expression_list(p, call, "RPAREN")
+            set left = call
+            continue
+        }
+        break
+    }
+    return left
+}
+
+fn expression(p: ptr/Parser, minimum: int) int {
+    if p.failed { return 0 }
+    if p.depth >= 256 {
+        parse_error(p, "expression nesting limit exceeded")
+        return 0
+    }
+    set p.depth = p.depth + 1
+    var left: int = 0
+    if p.kind == "MINUS" || p.kind == "BANG" || p.kind == "AMP" {
+        set left = take_node(p, "UNARY")
+        ast_append(p.tree, left, expression(p, 8))
+    } else {
+        set left = postfix(p, primary(p), true)
+    }
+    while !p.failed {
+        vid power: int = precedence(p)
+        if power < minimum { break }
+        vid op: int = take_node(p, "BINARY")
+        ast_append(p.tree, op, left)
+        ast_append(p.tree, op, expression(p, power + 1))
+        set left = op
+    }
+    set p.depth = p.depth - 1
+    return left
+}
+
+fn typed_value(p: ptr/Parser, owner: int) {
+    expect(p, "COLON")
+    ast_append(p.tree, owner, parse_type(p))
+    if accept(p, "ASSIGN") {
+        ast_append(p.tree, owner, expression(p, 1))
+    }
+}
+
+fn binding(p: ptr/Parser) int {
+    vid decl: int = take_node(p, p.kind)
+    ast_append(p.tree, decl, name_node(p, "IDENT"))
+    typed_value(p, decl)
+    return decl
+}
+
+fn block(p: ptr/Parser) int {
+    if p.kind != "LBRACE" { parse_error(p, "expected block") }
+    vid body: int = take_node(p, "BLOCK")
+    while !p.failed && p.kind != "RBRACE" {
+        if p.kind == "EOF" { parse_error(p, "unterminated block") }
+        ast_append(p.tree, body, statement(p))
+    }
+    expect(p, "RBRACE")
+    return body
+}
+
+fn match_statement(p: ptr/Parser) int {
+    vid branch: int = take_node(p, "MATCH")
+    ast_append(p.tree, branch, expression(p, 1))
+    expect(p, "LBRACE")
+    while !p.failed && p.kind == "CASE" {
+        vid arm: int = take_node(p, "CASE")
+        ast_append(p.tree, branch, arm)
+        ast_append(p.tree, arm, expression(p, 1))
+        ast_append(p.tree, arm, block(p))
+    }
+    if p.kind == "ELSE" {
+        vid fallback: int = take_node(p, "ELSE")
+        ast_append(p.tree, branch, fallback)
+        ast_append(p.tree, fallback, block(p))
+    }
+    expect(p, "RBRACE")
+    return branch
+}
+
+fn parse_statement(p: ptr/Parser) int {
+    vid kind: str = p.kind
+    if kind == "VID" || kind == "VAR" { return binding(p) }
+    if kind == "BREAK" || kind == "CONTINUE" { return take_node(p, kind) }
+    if kind == "RETURN" {
+        vid result: int = take_node(p, kind)
+        if p.kind != "RBRACE" { ast_append(p.tree, result, expression(p, 1)) }
+        return result
+    }
+    if kind == "SET" || kind == "DEL" {
+        vid action: int = take_node(p, kind)
+        vid place: int = postfix(p, name_node(p, "IDENT"), false)
+        ast_append(p.tree, action, place)
+        if kind == "SET" {
+            expect(p, "ASSIGN")
+            ast_append(p.tree, action, expression(p, 1))
+        }
+        return action
+    }
+    if kind == "IF" || kind == "WHILE" || kind == "LOOP" {
+        vid control: int = take_node(p, kind)
+        ast_append(p.tree, control, expression(p, 1))
+        ast_append(p.tree, control, block(p))
+        if kind == "IF" && accept(p, "ELSE") {
+            if p.kind == "IF" { ast_append(p.tree, control, statement(p)) }
+            else { ast_append(p.tree, control, block(p)) }
+        }
+        return control
+    }
+    if kind == "FOR" {
+        vid iteration: int = take_node(p, kind)
+        ast_append(p.tree, iteration, name_node(p, "IDENT"))
+        expect(p, "IN")
+        var iterable: int = expression(p, 1)
+        if p.kind == "DOTDOT" {
+            vid span: int = take_node(p, "RANGE")
+            ast_append(p.tree, span, iterable)
+            ast_append(p.tree, span, expression(p, 1))
+            set iterable = span
+        }
+        ast_append(p.tree, iteration, iterable)
+        ast_append(p.tree, iteration, block(p))
+        return iteration
+    }
+    if kind == "MATCH" { return match_statement(p) }
+    if is_name(p) {
+        vid expr: int = expression(p, 1)
+        if p.failed { return 0 }
+        vid tree: ptr/Ast = p.tree
+        vid nodes: ptr/AstNode = tree.nodes
+        vid root: ptr/AstNode = &nodes[expr]
+        if root.kind == "CALL" { return expr }
+        if root.kind == "BINARY" && (root.token_kind == "LSHIFT" || root.token_kind == "RSHIFT") {
+            return expr
+        }
+        parse_error(p, "expected call or stream operation")
+        return 0
+    }
+    parse_error(p, "expected statement")
+    return 0
+}
+
+fn statement(p: ptr/Parser) int {
+    if p.failed { return 0 }
+    if p.depth >= 256 {
+        parse_error(p, "statement nesting limit exceeded")
+        return 0
+    }
+    set p.depth = p.depth + 1
+    vid id: int = parse_statement(p)
+    set p.depth = p.depth - 1
+    return id
+}
+
+fn parse_function(p: ptr/Parser, method: bool) int {
+    vid decl: int = take_node(p, "FUNCTION")
+    ast_append(p.tree, decl, name_node(p, "IDENT"))
+    expect(p, "LPAREN")
+    var count: int = 0
+    while !p.failed && p.kind != "RPAREN" {
+        if count == 6 { parse_error(p, "too many parameters") }
+        vid receiver: bool = method && count == 0 && word_at(p, "self")
+        vid param: int = name_node(p, "PARAM")
+        ast_append(p.tree, decl, param)
+        if !receiver || p.kind == "COLON" {
+            expect(p, "COLON")
+            ast_append(p.tree, param, parse_type(p))
+        }
+        set count = count + 1
+        if !accept(p, "COMMA") { break }
+    }
+    expect(p, "RPAREN")
+    if p.kind == "ARROW" { parse_error(p, "write the return type directly after the parameter list") }
+    if p.kind != "LBRACE" { ast_append(p.tree, decl, parse_type(p)) }
+    ast_append(p.tree, decl, block(p))
+    return decl
+}
+
+fn bit_field(p: ptr/Parser) int {
+    vid t: ptr/Token = p.token
+    vid l: ptr/Lexer = p.lex
+    vid src: ptr/byte = l.source
+    if t.length < 4 || !lex_word(src, t.start, 3, "vid") {
+        parse_error(p, "expected bit range")
+        return 0
+    }
+    var i: int = 3
+    while i < t.length {
+        if !lex_digit(int(src[t.start + i])) { parse_error(p, "invalid bit index") }
+        set i = i + 1
+    }
+    vid bits: int = take_node(p, "BIT_FIELD")
+    expect(p, "DOTDOT")
+    if p.kind != "INT" { parse_error(p, "expected bit index") }
+    ast_append(p.tree, bits, take_node(p, "INT"))
+    ast_append(p.tree, bits, name_node(p, "IDENT"))
+    typed_value(p, bits)
+    return bits
+}
+
+fn aggregate(p: ptr/Parser) int {
+    vid packed: bool = p.kind == "PACK"
+    vid decl: int = take_node(p, p.kind)
+    if packed { ast_append(p.tree, decl, name_node(p, "TYPE")) }
+    ast_append(p.tree, decl, name_node(p, "IDENT"))
+    expect(p, "LBRACE")
+    while !p.failed && p.kind != "RBRACE" {
+        if packed {
+            ast_append(p.tree, decl, bit_field(p))
+        } else {
+            if p.kind == "FN" {
+                ast_append(p.tree, decl, parse_function(p, true))
+            } else {
+                var field_kind: str = "PRIVATE_FIELD"
+                if accept(p, "PUB") { set field_kind = "PUBLIC_FIELD" }
+                vid field: int = name_node(p, field_kind)
+                ast_append(p.tree, decl, field)
+                typed_value(p, field)
+            }
+        }
+    }
+    expect(p, "RBRACE")
+    return decl
+}
+
+fn parse_include(p: ptr/Parser) int {
+    vid directive: int = take_node(p, "INCLUDE")
+    if p.kind == "STR" {
+        ast_append(p.tree, directive, take_node(p, "STR"))
+        return directive
+    }
+    expect(p, "LT")
+    if p.kind == "GT" { parse_error(p, "empty include path") }
+    while !p.failed && p.kind != "GT" {
+        if p.kind == "EOF" { parse_error(p, "unterminated include path") }
+        ast_append(p.tree, directive, take_node(p, "PATH_PART"))
+    }
+    expect(p, "GT")
+    return directive
+}
+
+fn parse_item(p: ptr/Parser) int {
+    if p.kind == "INCLUDE" { return parse_include(p) }
+    if p.kind == "VID" { return binding(p) }
+    if p.kind == "FN" { return parse_function(p, false) }
+    if p.kind == "STRUCT" || p.kind == "PACK" { return aggregate(p) }
+    parse_error(p, "expected top-level declaration")
+    return 0
+}
+
+// Supply a fresh Ast and caller-owned Lexer and Token. Release the tree
+// with ast_free on both success and failure. The source must outlive the AST.
+fn parse_source(p: ptr/Parser, tree: ptr/Ast, l: ptr/Lexer, t: ptr/Token, src: ptr/byte, size: int) bool {
+    set p.tree = tree
+    set p.lex = l
+    set p.token = t
+    set p.failed = false
+    set p.message = ""
+    set p.depth = 0
+    set tree.capacity = 0
+    // Each node except PROGRAM consumes a distinct token.
+    lexer_init(l, src, size)
+    var capacity: int = 1
+    lexer_next(l, t)
+    while t.kind != "EOF" && t.kind != "ERROR" {
+        set capacity = capacity + 1
+        lexer_next(l, t)
+    }
+    if !ast_init(tree, src, capacity) {
+        parse_error(p, "cannot allocate AST")
+        return false
+    }
+    lexer_init(l, src, size)
+    set t.line = 1
+    advance(p)
+    set tree.root = ast_new(tree, "PROGRAM", t)
+    while !p.failed && p.kind != "EOF" {
+        ast_append(tree, tree.root, parse_item(p))
+    }
+    return !p.failed
+}

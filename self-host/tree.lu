@@ -1,0 +1,51 @@
+// Build with luc -n self-host/tree.lu -o tree. Run with ./tree < file.lu.
+include <source>
+include <parser>
+
+// Walk parent links so even a long chain of binary operators uses constant stack.
+fn print_tree(tree: ptr/Ast) {
+    vid nodes: ptr/AstNode = tree.nodes
+    vid src: ptr/byte = tree.source
+    var id: int = tree.root
+    var depth: int = 0
+    while id != 0 {
+        var node: ptr/AstNode = &nodes[id]
+        out << depth << " " << node.line << ":" << node.col << " " << node.kind
+        if id != tree.root {
+            out << " "
+            out.put_bytes(&src[node.start], node.length)
+        }
+        out << endl
+        if node.first != 0 {
+            set id = node.first
+            set depth = depth + 1
+        } else {
+            while node.next == 0 && node.parent != 0 {
+                set id = node.parent
+                set node = &nodes[id]
+                set depth = depth - 1
+            }
+            set id = node.next
+        }
+    }
+}
+
+fn main() int {
+    var input: Source
+    if !read_source(&input) { return 2 }
+    var src: ptr/byte = input.data
+    var p: Parser
+    var tree: Ast
+    var l: Lexer
+    var t: Token
+    var status: int = 0
+    if parse_source(&p, &tree, &l, &t, src, input.size) {
+        print_tree(&tree)
+    } else {
+        err << t.line << ":" << t.col << " " << p.message << endl
+        set status = 1
+    }
+    ast_free(&tree)
+    Del src
+    return status
+}

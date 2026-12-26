@@ -1,0 +1,906 @@
+include <semantic>
+include <linker>
+
+// Internal ABI: push arguments left to right, return in RAX. The caller
+// discards arguments. RBP anchors each frame, all other registers are volatile.
+struct X86 {
+    pub img: ptr/Image
+    pub sem: ptr/Analysis
+    pub slots: ptr/int
+    pub frame: int
+    pub result_arg: int
+    pub result_type: int
+    pub breaks: int
+    pub continues: int
+    pub equal_fn: int
+    pub number_fn: int
+}
+
+fn pc(x: ptr/X86) int {
+    vid img: ptr/Image = x.img
+    return img.pos
+}
+
+// Opcodes are written in instruction order; immediates are little endian.
+fn ins(x: ptr/X86, opcode: int) {
+    vid img: ptr/Image = x.img
+    if !reserve_text(img,3) { return }
+    vid buf: ptr/byte = img.text
+    var i: int = img.pos
+    if opcode > 65535 {
+        set buf[i] = byte(opcode / 65536)
+        set i = i + 1
+    }
+    if opcode > 255 {
+        set buf[i] = byte(opcode / 256)
+        set i = i + 1
+    }
+    set buf[i] = byte(opcode)
+    set img.pos = i + 1
+}
+
+fn imm32(x: ptr/X86, v: int) {
+    vid img: ptr/Image = x.img
+    if !reserve_text(img,4) { return }
+    write_le(img.text,img.pos,int64(v),4)
+    set img.pos = img.pos + 4
+}
+
+fn constant(x: ptr/X86, v: int64) {
+    vid img: ptr/Image = x.img
+    if v >= 0 && v <= 2147483647 {
+        ins(x,0xb8)
+        imm32(x,int(v))
+    } else {
+        ins(x,0x48b8)
+        if !reserve_text(img,8) { return }
+        write_le(img.text,img.pos,v,8)
+        set img.pos = img.pos + 8
+    }
+}
+
+fn x_branch(x: ptr/X86, opcode: int, prior: int) int {
+    ins(x,opcode)
+    vid site: int = pc(x)
+    imm32(x,prior)
+    return site
+}
+
+fn bind(x: ptr/X86, head: int) {
+    fixups(x.img,head,pc(x))
+}
+
+fn relative(x: ptr/X86, opcode: int, target: int) {
+    ins(x,opcode)
+    imm32(x,target - pc(x) - 4)
+}
+
+fn if_zero(x: ptr/X86) int {
+    ins(x,0x4885c0)
+    return x_branch(x,0x0f84,0)
+}
+
+fn slot(x: ptr/X86, id: int) int {
+    vid slots: ptr/int = x.slots
+    return slots[id]
+}
+
+fn set_slot(x: ptr/X86, id: int, value: int) {
+    vid slots: ptr/int = x.slots
+    set slots[id] = value
+}
+
+// Unbound functions hold the negative head of their pending call chain.
+fn invoke(x: ptr/X86, id: int, args: int) {
+    vid target: int = slot(x,id)
+    if target > 0 { relative(x,0xe8,target) }
+    else { set_slot(x,id,-x_branch(x,0xe8,-target)) }
+    if args > 0 {
+        ins(x,0x4883c4)
+        ins(x,args * 8)
+    }
+}
+
+fn frame_slot(x: ptr/X86, size: int) int {
+    if size < 1 || size > 4194304 - x.frame {
+        problem(x.sem,1,"native stack frame too large")
+        return 0
+    }
+    set x.frame = x.frame + (size + 7) / 8 * 8
+    return -x.frame
+}
+
+fn location(x: ptr/X86, offset: int) {
+    if offset >= DATA_VA { constant(x,int64(offset)) }
+    else {
+        ins(x,0x488d85)
+        imm32(x,offset)
+    }
+}
+
+fn load_value(x: ptr/X86, ty: int) {
+    if ty >= ARRAY_BASE || ty > TYPE_BASE { return }
+    if ty == T_BYTE || ty == T_BOOL { ins(x,0x0fb600) }
+    else if ty == T_INT { ins(x,0x486300) }
+    else { ins(x,0x488b00) }
+}
+
+// Destination address in RCX, value in RAX.
+fn store_value(x: ptr/X86, ty: int) {
+    if ty == T_BYTE || ty == T_BOOL { ins(x,0x8801) }
+    else if ty == T_INT { ins(x,0x8901) }
+    else if ty > TYPE_BASE {
+        ins(x,0x4889cf)
+        ins(x,0x4889c6)
+        ins(x,0xb9)
+        imm32(x,native_size(x,ty))
+        ins(x,0xf3a4)
+    } else { ins(x,0x488901) }
+}
+
+fn native_size(x: ptr/X86, ty: int) int {
+    if ty == T_BYTE || ty == T_BOOL { return 1 }
+    if ty == T_INT { return 4 }
+    if ty >= ARRAY_BASE { return native_size(x,ty - ARRAY_BASE) }
+    if ty <= TYPE_BASE { return 8 }
+    vid owner: int = ty - TYPE_BASE
+    if slot(x,owner) == 0 { layout_struct(x,owner) }
+    if slot(x,owner) < 1 {
+        problem(x.sem,owner,"recursive struct needs a pointer")
+        return 1
+    }
+    return slot(x,owner)
+}
+
+fn storage_size(x: ptr/X86, ty: int, type_id: int) int {
+    vid width: int = native_size(x,ty)
+    if ty < ARRAY_BASE { return width }
+    vid s: ptr/Analysis = x.sem
+    vid length: int64 = at(s,at(s,type_id).last).number
+    if length <= 0 || length > int64(IMAGE_LIMIT / width) {
+        problem(s,type_id,"array too large")
+        return 1
+    }
+    return width * int(length)
+}
+
+fn layout_struct(x: ptr/X86, id: int) {
+    vid s: ptr/Analysis = x.sem
+    vid decl: ptr/AstNode = at(s,id)
+    set_slot(x,id,-1)
+    var size: int = 0
+    var align: int = 1
+    var field: int = next_id(s,decl_name(s,id))
+    while field != 0 && !s.failed {
+        vid f: ptr/AstNode = at(s,field)
+        if f.kind == "BIT_FIELD" {
+            vid src: ptr/byte = s.src
+            var start: int = 0
+            var i: int = 3
+            while i < f.length {
+                set start = start * 10 + int(src[f.start + i]) - 48
+                set i = i + 1
+            }
+            vid end: int = int(at(s,f.first).number)
+            if start < 0 || end < start || end >= 32 { problem(s,field,"invalid packed field") }
+            set_slot(x,field,start)
+            set size = 4
+        } else if f.kind != "FUNCTION" {
+            var a: int = native_size(x,f.ty)
+            if a > 4 { set a = 8 }
+            if a == 3 { set a = 4 }
+            if a > align { set align = a }
+            set size = (size + a - 1) / a * a
+            set_slot(x,field,size)
+            set size = size + storage_size(x,f.ty,f.first)
+            if size > IMAGE_LIMIT { problem(s,id,"struct too large") }
+        }
+        set field = f.next
+    }
+    if size == 0 { set size = 1 }
+    set_slot(x,id,(size + align - 1) / align * align)
+}
+
+fn scaled(x: ptr/X86, size: int) {
+    if size != 1 {
+        ins(x,0x4869c0)
+        imm32(x,size)
+    }
+}
+
+fn address(x: ptr/X86, id: int) {
+    vid s: ptr/Analysis = x.sem
+    vid n: ptr/AstNode = at(s,id)
+    if n.kind == "IDENT" {
+        location(x,slot(x,n.symbol))
+        if n.ty >= ARRAY_BASE && at(s,n.symbol).kind == "PARAM" { ins(x,0x488b00) }
+        return
+    }
+    if n.kind == "FIELD" {
+        native_expr(x,n.first)
+        if at(s,n.symbol).kind != "BIT_FIELD" {
+            ins(x,0x4805)
+            imm32(x,slot(x,n.symbol))
+        }
+        return
+    }
+    if n.kind == "INDEX" {
+        native_expr(x,n.first)
+        ins(x,0x50)
+        native_expr(x,n.last)
+        scaled(x,native_size(x,n.ty))
+        ins(x,0x59)
+        ins(x,0x4801c8)
+        return
+    }
+    problem(s,id,"expected an address")
+}
+
+fn load_literal(x: ptr/X86, n: ptr/AstNode) {
+    vid img: ptr/Image = x.img
+    vid s: ptr/Analysis = x.sem
+    vid offset: int = reserve_data(img,n.length)
+    if img.failed { return }
+    vid buf: ptr/byte = img.data
+    var token: Token
+    set token.start = n.start
+    set token.length = n.length
+    vid length: int = lex_decode(s.src,&token,&buf[offset])
+    set img.used = offset + length + 1
+    constant(x,int64(DATA_VA + offset))
+}
+
+fn condition_code(op: str) int {
+    if op == "EQ" { return 0x94 }
+    if op == "NEQ" { return 0x95 }
+    if op == "LT" { return 0x9c }
+    if op == "LE" { return 0x9e }
+    if op == "GT" { return 0x9f }
+    return 0x9d
+}
+
+fn set_condition(x: ptr/X86, cc: int) {
+    ins(x,0x0f)
+    ins(x,cc)
+    ins(x,0xc0)
+    ins(x,0x0fb6c0)
+}
+
+// Compare strings in RAX and RCX. Empty strings have a real zero byte.
+fn string_equal(x: ptr/X86) {
+    vid top: int = pc(x)
+    ins(x,0x8a10)
+    ins(x,0x3a11)
+    vid different: int = x_branch(x,0x0f85,0)
+    ins(x,0x48ffc0)
+    ins(x,0x48ffc1)
+    ins(x,0x84d2)
+    relative(x,0x0f85,top)
+    constant(x,1)
+    ins(x,0xc3)
+    bind(x,different)
+    ins(x,0x31c0)
+    ins(x,0xc3)
+}
+
+// Linux mmap, anonymous private RW. RSI holds length, RAX receives address.
+fn mmap_rw(x: ptr/X86) {
+    ins(x,0x31ff)
+    ins(x,0xba)
+    imm32(x,3)
+    ins(x,0x41ba)
+    imm32(x,34)
+    ins(x,0x49c7c0)
+    imm32(x,-1)
+    ins(x,0x4531c9)
+    constant(x,9)
+    ins(x,0x0f05)
+    ins(x,0x4885c0)
+    vid ok: int = x_branch(x,0x0f89,0)
+    ins(x,0xbf)
+    imm32(x,1)
+    constant(x,60)
+    ins(x,0x0f05)
+    bind(x,ok)
+}
+
+// Format RAX backwards in a process-lifetime arena. Unsigned division
+// handles the magnitude of INT64_MIN without a signed overflow trap.
+fn number_text(x: ptr/X86, arena: int) {
+    ins(x,0x50)
+    constant(x,int64(arena))
+    ins(x,0x488b00)
+    ins(x,0x4885c0)
+    vid have_page: int = x_branch(x,0x0f85,0)
+    ins(x,0xbe)
+    imm32(x,4096)
+    mmap_rw(x)
+    bind(x,have_page)
+    ins(x,0x4889c7)
+    ins(x,0x4883c0)
+    ins(x,32)
+    ins(x,0xa9)
+    imm32(x,4095)
+    vid room: int = x_branch(x,0x0f85,0)
+    ins(x,0x31c0)
+    bind(x,room)
+    ins(x,0x488904)
+    ins(x,0x25)
+    imm32(x,arena)
+    ins(x,0x4883c7)
+    ins(x,31)
+    ins(x,0x58)
+    ins(x,0x4889c6)
+    ins(x,0x4885c0)
+    vid positive: int = x_branch(x,0x0f89,0)
+    ins(x,0x48f7d8)
+    bind(x,positive)
+    ins(x,0xb9)
+    imm32(x,10)
+    vid digit: int = pc(x)
+    ins(x,0x31d2)
+    ins(x,0x48f7f1)
+    ins(x,0x80c230)
+    ins(x,0x48ffcf)
+    ins(x,0x8817)
+    ins(x,0x4885c0)
+    relative(x,0x0f85,digit)
+    ins(x,0x4885f6)
+    vid done: int = x_branch(x,0x0f89,0)
+    ins(x,0x48ffcf)
+    ins(x,0xc6072d)
+    bind(x,done)
+    ins(x,0x4889f8)
+    ins(x,0xc3)
+}
+
+fn native_value(x: ptr/X86, id: int, want: int) {
+    vid ty: int = at(x.sem,id).ty
+    native_expr(x,id)
+    if want == T_STR && ty != T_STR {
+        if ty == T_BOOL {
+            vid img: ptr/Image = x.img
+            vid offset: int = reserve_data(img,11)
+            if img.failed { return }
+            write_le(img.data,offset,0x65757274,5)
+            write_le(img.data,offset+5,0x65736c6166,6)
+            vid no: int = if_zero(x)
+            constant(x,int64(DATA_VA + offset))
+            vid done: int = x_branch(x,0xe9,0)
+            bind(x,no)
+            constant(x,int64(DATA_VA + offset + 5))
+            bind(x,done)
+        } else { relative(x,0xe8,x.number_fn) }
+    }
+}
+
+fn syscall_args(x: ptr/X86, count: int) {
+    if count > 6 { ins(x,0x4159) }
+    if count > 5 { ins(x,0x4158) }
+    if count > 4 { ins(x,0x415a) }
+    if count > 3 { ins(x,0x5a) }
+    if count > 2 { ins(x,0x5e) }
+    if count > 1 { ins(x,0x5f) }
+    ins(x,0x58)
+    ins(x,0x0f05)
+}
+
+fn native_call(x: ptr/X86, n: ptr/AstNode) {
+    vid s: ptr/Analysis = x.sem
+    vid callee: ptr/AstNode = at(s,n.first)
+    var count: int = 0
+    // A caller-owned result slot keeps aggregate returns valid after leave.
+    if n.ty > TYPE_BASE {
+        location(x,frame_slot(x,native_size(x,n.ty)))
+        ins(x,0x50)
+        set count = 1
+    }
+    if callee.kind == "FIELD" {
+        native_expr(x,callee.first)
+        ins(x,0x50)
+        set count = 1
+    }
+    var arg: int = callee.next
+    while arg != 0 {
+        native_expr(x,arg)
+        ins(x,0x50)
+        set count = count + 1
+        set arg = next_id(s,arg)
+    }
+    if n.symbol != 0 { invoke(x,n.symbol,count) return }
+    if named(s,n.first,"syscall") { syscall_args(x,count) return }
+    if named(s,n.first,"Memcpy") {
+        ins(x,0x595e5f)
+        ins(x,0xf3a4)
+        return
+    }
+    if named(s,n.first,"Memset") {
+        ins(x,0x59585f)
+        ins(x,0xf3aa)
+        return
+    }
+    ins(x,0x58)
+    if named(s,n.first,"Alloc") {
+        scaled(x,native_size(x,-n.ty))
+        ins(x,0x488d70)
+        ins(x,8)
+        ins(x,0x56)
+        mmap_rw(x)
+        ins(x,0x59)
+        ins(x,0x488908)
+        ins(x,0x4883c0)
+        ins(x,8)
+        return
+    }
+    if n.ty == T_INT { ins(x,0x4863c0) }
+    if n.ty == T_BYTE { ins(x,0x0fb6c0) }
+    if n.ty == T_BOOL {
+        ins(x,0x4885c0)
+        set_condition(x,0x95)
+    }
+}
+
+// Arithmetic uses RAX for the left operand, RCX for the right operand.
+fn arithmetic(x: ptr/X86, op: str, ty: int) {
+    if op == "PLUS" { ins(x,0x4801c8) return }
+    if op == "MINUS" { ins(x,0x4829c8) return }
+    if op == "STAR" { ins(x,0x480faf) ins(x,0xc1) return }
+    if op == "SLASH" || op == "PERCENT" {
+        ins(x,0x4899)
+        ins(x,0x48f7f9)
+        if op == "PERCENT" { ins(x,0x4889d0) }
+        return
+    }
+    if op == "LSHIFT" { ins(x,0x48d3e0) return }
+    if op == "RSHIFT" { ins(x,0x48d3f8) return }
+    if ty == T_STR {
+        relative(x,0xe8,x.equal_fn)
+        if op == "NEQ" { ins(x,0x83f001) }
+    } else {
+        ins(x,0x4839c8)
+        set_condition(x,condition_code(op))
+    }
+}
+
+fn native_binary(x: ptr/X86, n: ptr/AstNode) {
+    vid op: str = n.token_kind
+    if op == "IN" { membership(x,n) return }
+    native_expr(x,n.first)
+    if op == "AND" || op == "OR" {
+        ins(x,0x4885c0)
+        var code: int = 0x0f84
+        if op == "OR" { set code = 0x0f85 }
+        vid skip: int = x_branch(x,code,0)
+        native_expr(x,n.last)
+        bind(x,skip)
+        return
+    }
+    ins(x,0x50)
+    if n.symbol != 0 {
+        if op == "RSHIFT" { address(x,n.last) }
+        else { native_expr(x,n.last) }
+        ins(x,0x50)
+        invoke(x,n.symbol,2)
+        return
+    }
+    native_expr(x,n.last)
+    ins(x,0x4889c1)
+    ins(x,0x58)
+    arithmetic(x,op,at(x.sem,n.first).ty)
+}
+
+fn bit_mask(x: ptr/X86, field: int) int {
+    vid end: int = int(at(x.sem,first(x.sem,field)).number)
+    vid width: int = end + 1 - slot(x,field)
+    var mask: int64 = 1
+    loop width { set mask = mask * 2 }
+    return int(mask - 1)
+}
+
+fn native_expr(x: ptr/X86, id: int) {
+    vid s: ptr/Analysis = x.sem
+    if s.failed { return }
+    vid n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "INT" { constant(x,n.number) return }
+    if k == "BOOL" { constant(x,int64(named(s,id,"true"))) return }
+    if k == "STR" { load_literal(x,n) return }
+    if k == "CALL" { native_call(x,n) return }
+    if k == "BINARY" { native_binary(x,n) return }
+    if k == "ARRAY" {
+        vid base: int = frame_slot(x,int(n.number) * native_size(x,n.ty))
+        init_array(x,n,base)
+        location(x,base)
+        return
+    }
+    if k == "UNARY" {
+        if n.token_kind == "AMP" { address(x,n.first) return }
+        native_expr(x,n.first)
+        if n.token_kind == "MINUS" { ins(x,0x48f7d8) }
+        else {
+            ins(x,0x4885c0)
+            set_condition(x,0x94)
+        }
+        return
+    }
+    address(x,id)
+    if k == "FIELD" && at(s,n.symbol).kind == "BIT_FIELD" {
+        ins(x,0x8b00)
+        ins(x,0xc1e8)
+        ins(x,slot(x,n.symbol))
+        ins(x,0x25)
+        imm32(x,bit_mask(x,n.symbol))
+    } else { load_value(x,n.ty) }
+}
+
+fn init_array(x: ptr/X86, n: ptr/AstNode, base: int) {
+    vid ty: int = n.ty - ARRAY_BASE
+    var child: int = n.first
+    var offset: int = base
+    while child != 0 {
+        location(x,offset)
+        ins(x,0x50)
+        native_value(x,child,ty)
+        ins(x,0x59)
+        store_value(x,ty)
+        set offset = offset + native_size(x,ty)
+        set child = next_id(x.sem,child)
+    }
+}
+
+fn save_slot(x: ptr/X86, offset: int) {
+    ins(x,0x488985)
+    imm32(x,offset)
+}
+
+fn read_slot(x: ptr/X86, offset: int) {
+    ins(x,0x488b85)
+    imm32(x,offset)
+}
+
+fn native_binding(x: ptr/X86, id: int, global: bool) {
+    vid s: ptr/Analysis = x.sem
+    vid n: ptr/AstNode = at(s,id)
+    vid type_id: int = next_id(s,n.first)
+    vid size: int = storage_size(x,n.ty,type_id)
+    if !global { set_slot(x,id,frame_slot(x,size)) }
+    vid base: int = slot(x,id)
+    if n.last == type_id || n.ty >= ARRAY_BASE {
+        location(x,base)
+        ins(x,0x4889c7)
+        ins(x,0x31c0)
+        ins(x,0xb9)
+        imm32(x,size)
+        ins(x,0xf3aa)
+        if n.last != type_id { init_array(x,at(s,n.last),base) }
+        if n.ty != T_STR { return }
+    }
+    location(x,base)
+    ins(x,0x50)
+    if n.last == type_id { constant(x,int64(DATA_VA)) }
+    else { native_value(x,n.last,n.ty) }
+    ins(x,0x59)
+    store_value(x,n.ty)
+}
+
+fn native_set(x: ptr/X86, n: ptr/AstNode) {
+    vid dst: ptr/AstNode = at(x.sem,n.first)
+    address(x,n.first)
+    ins(x,0x50)
+    native_value(x,n.last,dst.ty)
+    ins(x,0x59)
+    if dst.kind == "FIELD" && at(x.sem,dst.symbol).kind == "BIT_FIELD" {
+        vid shift: int = slot(x,dst.symbol)
+        vid mask: int = bit_mask(x,dst.symbol)
+        ins(x,0x25)
+        imm32(x,mask)
+        ins(x,0xc1e0)
+        ins(x,shift)
+        ins(x,0x8121)
+        imm32(x,-1 - (mask << shift))
+        ins(x,0x0901)
+    } else { store_value(x,dst.ty) }
+}
+
+fn array_count(x: ptr/X86, id: int) int {
+    vid s: ptr/Analysis = x.sem
+    vid n: ptr/AstNode = at(s,id)
+    if n.kind == "ARRAY" { return int(n.number) }
+    if n.symbol == 0 { problem(s,id,"expected fixed array") return 0 }
+    vid decl: ptr/AstNode = at(s,n.symbol)
+    var type_id: int = decl.first
+    if decl.kind == "VAR" || decl.kind == "VID" { set type_id = next_id(s,type_id) }
+    return int(at(s,at(s,type_id).last).number)
+}
+
+fn membership(x: ptr/X86, n: ptr/AstNode) {
+    vid needle: int = frame_slot(x,8)
+    vid cursor: int = frame_slot(x,8)
+    vid limit: int = frame_slot(x,8)
+    vid ty: int = at(x.sem,n.last).ty - ARRAY_BASE
+    vid width: int = native_size(x,ty)
+    native_expr(x,n.first)
+    save_slot(x,needle)
+    native_expr(x,n.last)
+    save_slot(x,cursor)
+    ins(x,0x4805)
+    imm32(x,array_count(x,n.last) * width)
+    save_slot(x,limit)
+    vid top: int = pc(x)
+    read_slot(x,cursor)
+    ins(x,0x483b85)
+    imm32(x,limit)
+    vid missing: int = x_branch(x,0x0f83,0)
+    load_value(x,ty)
+    ins(x,0x488b8d)
+    imm32(x,needle)
+    arithmetic(x,"EQ",ty)
+    ins(x,0x4885c0)
+    vid found: int = x_branch(x,0x0f85,0)
+    ins(x,0x488185)
+    imm32(x,cursor)
+    imm32(x,width)
+    relative(x,0xe9,top)
+    bind(x,missing)
+    ins(x,0x31c0)
+    bind(x,found)
+}
+
+fn native_loop(x: ptr/X86, id: int, n: ptr/AstNode) {
+    vid saved_break: int = x.breaks
+    vid saved_continue: int = x.continues
+    set x.breaks = 0
+    set x.continues = 0
+    vid s: ptr/Analysis = x.sem
+    vid index: int = frame_slot(x,8)
+    vid limit: int = frame_slot(x,8)
+    vid base: int = frame_slot(x,8)
+    var each: bool = false
+    if n.kind == "LOOP" {
+        native_expr(x,n.first)
+        save_slot(x,limit)
+        constant(x,0)
+        save_slot(x,index)
+    }
+    if n.kind == "FOR" {
+        vid iterable: int = next_id(s,n.first)
+        vid seq: ptr/AstNode = at(s,iterable)
+        if seq.kind == "RANGE" {
+            set_slot(x,id,index)
+            native_expr(x,seq.first)
+            save_slot(x,index)
+            native_expr(x,seq.last)
+            save_slot(x,limit)
+        } else {
+            set each = true
+            set_slot(x,id,frame_slot(x,native_size(x,n.ty)))
+            native_expr(x,iterable)
+            save_slot(x,base)
+            constant(x,int64(array_count(x,iterable)))
+            save_slot(x,limit)
+            constant(x,0)
+            save_slot(x,index)
+        }
+    }
+    vid top: int = pc(x)
+    if n.kind == "WHILE" {
+        native_expr(x,n.first)
+        set x.breaks = if_zero(x)
+    } else {
+        read_slot(x,index)
+        ins(x,0x483b85)
+        imm32(x,limit)
+        set x.breaks = x_branch(x,0x0f8d,0)
+        if each {
+            scaled(x,native_size(x,n.ty))
+            ins(x,0x480385)
+            imm32(x,base)
+            load_value(x,n.ty)
+            ins(x,0x488d8d)
+            imm32(x,slot(x,id))
+            store_value(x,n.ty)
+        }
+    }
+    native_stmt(x,n.last)
+    bind(x,x.continues)
+    if n.kind != "WHILE" {
+        ins(x,0x48ff85)
+        imm32(x,index)
+    }
+    relative(x,0xe9,top)
+    bind(x,x.breaks)
+    set x.breaks = saved_break
+    set x.continues = saved_continue
+}
+
+fn native_match(x: ptr/X86, n: ptr/AstNode) {
+    vid saved: int = frame_slot(x,8)
+    native_expr(x,n.first)
+    save_slot(x,saved)
+    var done: int = 0
+    var arm: int = next_id(x.sem,n.first)
+    while arm != 0 {
+        vid item: ptr/AstNode = at(x.sem,arm)
+        var skip: int = 0
+        if item.kind == "CASE" {
+            native_expr(x,item.first)
+            ins(x,0x488b8d)
+            imm32(x,saved)
+            arithmetic(x,"EQ",at(x.sem,n.first).ty)
+            set skip = if_zero(x)
+        }
+        native_stmt(x,item.last)
+        set done = x_branch(x,0xe9,done)
+        bind(x,skip)
+        set arm = item.next
+    }
+    bind(x,done)
+}
+
+fn native_stmt(x: ptr/X86, id: int) {
+    vid s: ptr/Analysis = x.sem
+    if s.failed { return }
+    vid n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "BLOCK" {
+        var item: int = n.first
+        while item != 0 && !s.failed {
+            native_stmt(x,item)
+            set item = next_id(s,item)
+        }
+        return
+    }
+    if k == "RETURN" {
+        if n.first != 0 { native_expr(x,n.first) }
+        else { ins(x,0x31c0) }
+        if x.result_type > TYPE_BASE {
+            ins(x,0x488b8d)
+            imm32(x,x.result_arg)
+            store_value(x,x.result_type)
+            read_slot(x,x.result_arg)
+        }
+        ins(x,0xc9c3)
+        return
+    }
+    if k == "VID" || k == "VAR" { native_binding(x,id,false) return }
+    if k == "SET" { native_set(x,n) return }
+    if k == "IF" {
+        native_expr(x,n.first)
+        vid skip: int = if_zero(x)
+        vid body: int = next_id(s,n.first)
+        native_stmt(x,body)
+        if body == n.last { bind(x,skip) }
+        else {
+            vid done: int = x_branch(x,0xe9,0)
+            bind(x,skip)
+            native_stmt(x,n.last)
+            bind(x,done)
+        }
+        return
+    }
+    if k == "MATCH" { native_match(x,n) return }
+    if k == "LOOP" || k == "WHILE" || k == "FOR" { native_loop(x,id,n) return }
+    if k == "BREAK" { set x.breaks = x_branch(x,0xe9,x.breaks) return }
+    if k == "CONTINUE" { set x.continues = x_branch(x,0xe9,x.continues) return }
+    if k == "DEL" {
+        native_expr(x,n.first)
+        ins(x,0x488d78)
+        ins(x,0xf8)
+        ins(x,0x488b37)
+        constant(x,11)
+        ins(x,0x0f05)
+        return
+    }
+    native_expr(x,id)
+}
+
+fn begin_frame(x: ptr/X86) int {
+    set x.frame = 0
+    ins(x,0x55)
+    ins(x,0x4889e5)
+    ins(x,0x4881ec)
+    vid site: int = pc(x)
+    imm32(x,0)
+    return site
+}
+
+fn finish_frame(x: ptr/X86, site: int) {
+    vid img: ptr/Image = x.img
+    if !img.failed { write_le(img.text,site,int64((x.frame + 15) / 16 * 16),4) }
+}
+
+fn native_function(x: ptr/X86, id: int) {
+    vid s: ptr/Analysis = x.sem
+    vid n: ptr/AstNode = at(s,id)
+    bind(x,-slot(x,id))
+    set_slot(x,id,pc(x))
+    vid site: int = begin_frame(x)
+    var param: int = next_id(s,n.first)
+    var bytes: int = 0
+    while at(s,param).kind == "PARAM" {
+        set bytes = bytes + 8
+        set param = next_id(s,param)
+    }
+    set x.result_type = n.ty
+    set x.result_arg = bytes + 16
+    set param = next_id(s,n.first)
+    while bytes > 0 {
+        vid ty: int = at(s,param).ty
+        if ty > TYPE_BASE && ty < ARRAY_BASE {
+            // Struct parameters are private copies; arrays keep the caller's address.
+            vid local: int = frame_slot(x,native_size(x,ty))
+            set_slot(x,param,local)
+            read_slot(x,bytes + 8)
+            ins(x,0x488d8d)
+            imm32(x,local)
+            store_value(x,ty)
+        } else { set_slot(x,param,bytes + 8) }
+        set bytes = bytes - 8
+        set param = next_id(s,param)
+    }
+    native_stmt(x,n.last)
+    ins(x,0x31c0)
+    ins(x,0xc9c3)
+    finish_frame(x,site)
+}
+
+fn native_program(x: ptr/X86, count: int) {
+    vid s: ptr/Analysis = x.sem
+    vid img: ptr/Image = x.img
+    vid arena: int = reserve_data(img,8)
+    var id: int = s.top
+    while id != 0 && !s.failed {
+        vid global: ptr/AstNode = at(s,id)
+        if global.kind == "STRUCT" || global.kind == "PACK" { native_size(x,TYPE_BASE + id) }
+        if global.kind == "VID" {
+            vid size: int = storage_size(x,global.ty,next_id(s,global.first))
+            set_slot(x,id,DATA_VA + reserve_data(img,(size + 7) / 8 * 8))
+        }
+        set id = global.next
+    }
+    vid start: int = x_branch(x,0xe9,0)
+    set x.equal_fn = pc(x)
+    string_equal(x)
+    set x.number_fn = pc(x)
+    number_text(x,DATA_VA + arena)
+    bind(x,start)
+    vid site: int = begin_frame(x)
+    set id = s.top
+    while id != 0 && !s.failed {
+        if at(s,id).kind == "VID" { native_binding(x,id,true) }
+        set id = next_id(s,id)
+    }
+    finish_frame(x,site)
+    invoke(x,s.entry,0)
+    ins(x,0x4889c7)
+    constant(x,60)
+    ins(x,0x0f05)
+    set id = 1
+    while id <= count && !s.failed && !img.failed {
+        if at(s,id).kind == "FUNCTION" { native_function(x,id) }
+        set id = id + 1
+    }
+}
+
+fn generate_native(s: ptr/Analysis, count: int) bool {
+    if s.entry == 0 { err << "missing main function" << endl return false }
+    var img: Image
+    if !image_init(&img) { err << "cannot allocate image" << endl return false }
+    var slots: ptr/int = Alloc(count + 1)
+    if int64(slots) <= 0 {
+        image_free(&img)
+        err << "cannot allocate symbol offsets" << endl
+        return false
+    }
+    Memset(slots,0,(count + 1)*4)
+    var x: X86
+    set x.sem = s
+    set x.img = &img
+    set x.slots = slots
+    native_program(&x,count)
+    vid ok: bool = !s.failed && link_elf(&img)
+    if !ok && !s.failed { err << "cannot link or write ELF image" << endl }
+    Del slots
+    image_free(&img)
+    return ok
+}

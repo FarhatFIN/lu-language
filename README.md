@@ -5,8 +5,9 @@
 # Lu
 
 Lu - компилируемый системный язык с явными статическими типами.
-Компилятор `luc` написан на C и умеет создавать статический x86-64 ELF без
-внешнего ассемблера или линкера. Второй бэкенд выдаёт C11.
+[Компилятор на Lu](self-host/README.md) создаёт статический ELF для Linux
+x86-64 и может собирать сам себя. Для первой сборки из исходников доступен
+компилятор на C в `src/`. Оба компилятора также умеют генерировать C11.
 
 ```lu
 include <Uios>
@@ -42,6 +43,19 @@ C-бэкенд выдаёт C11:
 ./src/luc -c examples/showcase.lu -o /tmp/lu-demo.c
 gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 /tmp/lu-demo-c
+```
+
+## Компилятор на Lu
+
+Компилятор работает на Linux x86-64 с доступным /proc без Python. Для первой
+сборки нужен GCC или готовый Lu-компилятор, указанный через
+`make self-host SEED=/absolute/path/to/luc`.
+
+```sh
+make self-host
+./self-host/build/luc examples/showcase.lu -o /tmp/lu-native
+/tmp/lu-native
+make -C self-host verify-native
 ```
 
 ## Основы языка

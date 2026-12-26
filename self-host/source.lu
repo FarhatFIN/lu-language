@@ -1,0 +1,90 @@
+include <Uios>
+
+struct Source {
+    pub data: ptr/byte
+    pub size: int
+    pub capacity: int
+}
+
+fn source_init(input: ptr/Source) bool {
+    var data: ptr/byte = Alloc(4096)
+    if int64(data) <= 0 { return false }
+    set input.data = data
+    set input.size = 0
+    set input.capacity = 4096
+    return true
+}
+
+fn source_reserve(input: ptr/Source, extra: int) bool {
+    if extra < 0 || extra > 1073741824 - input.size { return false }
+    if input.size + extra <= input.capacity { return true }
+    var cap: int = input.capacity
+    while cap < input.size + extra { set cap = cap * 2 }
+    var larger: ptr/byte = Alloc(cap)
+    if int64(larger) <= 0 { return false }
+    var old: ptr/byte = input.data
+    Memcpy(larger,old,input.size)
+    set input.data = larger
+    set input.capacity = cap
+    Del old
+    return true
+}
+
+// Read through EOF, including procfs files whose reported size is zero.
+fn read_fd(input: ptr/Source, fd: int) bool {
+    if !source_init(input) { err << "cannot allocate input" << endl return false }
+    while true {
+        if !source_reserve(input,1) { err << "input too large" << endl return false }
+        var buf: ptr/byte = input.data
+        vid n: int64 = syscall(0,fd,&buf[input.size],input.capacity - input.size)
+        if n == -4 { continue }
+        if n < 0 { err << "cannot read input" << endl return false }
+        if n == 0 {
+            vid end: int = input.size
+            set buf[end] = 0
+            return true
+        }
+        set input.size = input.size + int(n)
+    }
+    return false
+}
+
+fn read_source(input: ptr/Source) bool {
+    return read_fd(input,0)
+}
+
+struct SourceFile {
+    pub path: ptr/byte
+    pub device: int64
+    pub inode: int64
+    pub line: int
+}
+
+struct Sources {
+    pub files: ptr/SourceFile
+    pub count: int
+    pub lines: int
+    pub paths: ptr/byte
+    pub exe_dir: ptr/byte
+    pub program: ptr/Source
+    pub tensor: bool
+}
+
+fn diagnostic(path: ptr/byte, line: int, col: int, message: str) {
+    err.put_chars(path)
+    err << ":" << line << ":" << col << ": error: " << message
+}
+
+fn source_error(files: ptr/Sources, line: int, col: int, message: str) {
+    vid records: ptr/SourceFile = files.files
+    var best: int = 0
+    var nearest: int = 0
+    var i: int = 0
+    while i < files.count {
+        vid unit: ptr/SourceFile = &records[i]
+        if unit.line <= line && unit.line > nearest { set best = i set nearest = unit.line }
+        set i = i + 1
+    }
+    vid match_file: ptr/SourceFile = &records[best]
+    diagnostic(match_file.path,line - match_file.line + 1,col,message)
+}

@@ -1,0 +1,146 @@
+// Linux ELF64, little endian. Code offsets include the ELF and program headers.
+// Separate fixed virtual ranges keep data addresses stable during code emission.
+vid TEXT_VA: int = 0x400000
+vid DATA_VA: int = 0x40000000
+vid ENTRY: int = 256
+vid IMAGE_LIMIT: int = 0x20000000
+
+struct Image {
+    pub text: ptr/byte
+    pub data: ptr/byte
+    pub pos: int
+    pub used: int
+    pub text_cap: int
+    pub data_cap: int
+    pub failed: bool
+}
+
+fn write_le(dst: ptr/byte, offset: int, value: int64, width: int) {
+    var v: int64 = value
+    var i: int = 0
+    while i < width {
+        vid low: byte = byte(v)
+        vid index: int = offset + i
+        set dst[index] = low
+        set v = (v - int64(low)) / 256
+        set i = i + 1
+    }
+}
+
+fn image_init(img: ptr/Image) bool {
+    var text: ptr/byte = Alloc(4096)
+    var data: ptr/byte = Alloc(4096)
+    if int64(text) <= 0 || int64(data) <= 0 { return false }
+    set img.text = text
+    set img.data = data
+    set img.pos = ENTRY
+    set img.used = 8
+    set img.text_cap = 4096
+    set img.data_cap = 4096
+    set img.failed = false
+    Memset(text,0,ENTRY)
+    Memset(data,0,8)
+    return true
+}
+
+fn image_free(img: ptr/Image) {
+    var text: ptr/byte = img.text
+    var data: ptr/byte = img.data
+    Del text
+    Del data
+}
+
+fn reserve_data(img: ptr/Image, n: int) int {
+    if img.failed || n < 0 || n > IMAGE_LIMIT - img.used {
+        set img.failed = true
+        return 0
+    }
+    vid start: int = img.used
+    if start + n > img.data_cap {
+        var cap: int = img.data_cap
+        while cap < start + n { set cap = cap * 2 }
+        var grown: ptr/byte = Alloc(cap)
+        if int64(grown) <= 0 { set img.failed = true return 0 }
+        var old: ptr/byte = img.data
+        Memcpy(grown,old,start)
+        set img.data = grown
+        set img.data_cap = cap
+        Del old
+    }
+    set img.used = start + n
+    return start
+}
+
+fn reserve_text(img: ptr/Image, n: int) bool {
+    if img.failed { return false }
+    if n > IMAGE_LIMIT - img.pos { set img.failed = true return false }
+    if img.pos + n > img.text_cap {
+        vid cap: int = img.text_cap * 2
+        var grown: ptr/byte = Alloc(cap)
+        if int64(grown) <= 0 { set img.failed = true return false }
+        var old: ptr/byte = img.text
+        Memcpy(grown,old,img.pos)
+        set img.text = grown
+        set img.text_cap = cap
+        Del old
+    }
+    return true
+}
+
+// An unresolved rel32 stores the previous fixup offset. Zero terminates the
+// chain. Once the target is bound, replace every link with a displacement.
+fn fixups(img: ptr/Image, head: int, target: int) {
+    vid text: ptr/byte = img.text
+    var site: int = head
+    while site != 0 && !img.failed {
+        if site < ENTRY || site > img.pos - 4 { set img.failed = true return }
+        vid prior: int = int(text[site]) + int(text[site+1])*256 + int(text[site+2])*65536 + int(text[site+3])*16777216
+        write_le(text,site,int64(target - site - 4),4)
+        set site = prior
+    }
+}
+
+fn load_segment(h: ptr/byte, pos: int, flags: int, offset: int, va: int, size: int) {
+    write_le(h,pos,1,4)
+    write_le(h,pos+4,int64(flags),4)
+    write_le(h,pos+8,int64(offset),8)
+    write_le(h,pos+16,int64(va),8)
+    write_le(h,pos+24,int64(va),8)
+    write_le(h,pos+32,int64(size),8)
+    write_le(h,pos+40,int64(size),8)
+    write_le(h,pos+48,4096,8)
+}
+
+fn write_all(buf: ptr/byte, count: int) bool {
+    var done: int = 0
+    while done < count {
+        vid wrote: int64 = syscall(1,1,&buf[done],count - done)
+        if wrote == -4 { continue }
+        if wrote <= 0 { return false }
+        set done = done + int(wrote)
+    }
+    return true
+}
+
+fn link_elf(img: ptr/Image) bool {
+    if img.failed { return false }
+    vid h: ptr/byte = img.text
+    vid offset: int = (img.pos + 4095) / 4096 * 4096
+    write_le(h,0,0x464c457f,4)
+    write_le(h,4,0x010102,4)
+    write_le(h,16,2,2)
+    write_le(h,18,62,2)
+    write_le(h,20,1,4)
+    write_le(h,24,int64(TEXT_VA + ENTRY),8)
+    write_le(h,32,64,8)
+    write_le(h,52,64,2)
+    write_le(h,54,56,2)
+    write_le(h,56,3,2)
+    load_segment(h,64,5,0,TEXT_VA,img.pos)
+    load_segment(h,120,6,offset,DATA_VA,img.used)
+    write_le(h,176,0x6474e551,4)
+    write_le(h,180,6,4)
+    write_le(h,224,16,8)
+    var padding: byte[4096]
+    return write_all(h,img.pos) && write_all(&padding[0],offset - img.pos) && write_all(img.data,img.used)
+}

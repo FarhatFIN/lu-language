@@ -1,0 +1,443 @@
+include <codegen>
+include <x86>
+
+// Linux x86-64 paths, including the final NUL byte.
+vid PATH_CAP: int = 4096
+vid MAX_FILES: int = 4096
+
+struct Options {
+    pub source: ptr/byte
+    pub target: ptr/byte
+    pub has_source: bool
+    pub engine: ptr/byte
+    pub engine_arg: int
+    pub has_target: bool
+    pub help: bool
+    pub check: bool
+    pub emit_c: bool
+}
+
+fn zlen(buf: ptr/byte) int {
+    var i: int = 0
+    while buf[i] != 0 { set i = i + 1 }
+    return i
+}
+
+fn zmatch(buf: ptr/byte, word: str) bool {
+    return lex_word(buf,0,zlen(buf),word)
+}
+
+fn append_text(buf: ptr/byte, pos: int, text: str) bool {
+    var i: int = 0
+    var index: int = pos
+    while text[i] != 0 {
+        if index >= PATH_CAP - 1 { return false }
+        set buf[index] = text[i]
+        set index = index + 1
+        set i = i + 1
+    }
+    set buf[index] = 0
+    return true
+}
+
+fn dir_length(path: ptr/byte) int {
+    var i: int = zlen(path)
+    while i > 0 && path[i - 1] != 47 { set i = i - 1 }
+    return i
+}
+
+fn read_proc(path: str, input: ptr/Source) bool {
+    vid fd: int = syscall(2,path,0)
+    if fd < 0 { err << "cannot open " << path << endl return false }
+    vid ok: bool = read_fd(input,fd)
+    syscall(3,fd)
+    return ok
+}
+
+fn include_env(env: ptr/Source) ptr/byte {
+    vid data: ptr/byte = env.data
+    var i: int = 0
+    while i < env.size {
+        vid size: int = zlen(&data[i])
+        if size >= 11 && lex_word(data,i,11,"LU_INCLUDE=") { return &data[i + 11] }
+        set i = i + size + 1
+    }
+    return &data[env.size]
+}
+
+fn cli_options(opts: ptr/Options, args: ptr/Source) bool {
+    vid data: ptr/byte = args.data
+    var pos: int = zlen(data) + 1
+    var mode: bool = false
+    var flags: bool = true
+    while pos < args.size {
+        vid arg: ptr/byte = &data[pos]
+        set pos = pos + zlen(arg) + 1
+        if flags && zmatch(arg,"--") { set flags = false continue }
+        if flags && (zmatch(arg,"-h") || zmatch(arg,"--help")) {
+            set opts.help = true
+            return true
+        }
+        if flags && zmatch(arg,"--engine") {
+            if pos >= args.size || opts.engine_arg != 0 { return false }
+            set opts.engine_arg = pos
+            set opts.engine = &data[pos]
+            set pos = pos + zlen(opts.engine) + 1
+            continue
+        }
+        if flags && zmatch(arg,"-o") {
+            if pos >= args.size || opts.has_target { return false }
+            set opts.target = &data[pos]
+            set opts.has_target = true
+            set pos = pos + zlen(opts.target) + 1
+            continue
+        }
+        if flags && arg[0] == 45 {
+            if mode { return false }
+            set mode = true
+            if zmatch(arg,"-c") { set opts.emit_c = true }
+            else if zmatch(arg,"--check") { set opts.check = true }
+            else if !zmatch(arg,"-n") { return false }
+            continue
+        }
+        if opts.has_source { return false }
+        set opts.source = arg
+        set opts.has_source = true
+    }
+    return opts.has_source
+}
+
+fn default_target(opts: ptr/Options, buf: ptr/byte) bool {
+    vid path: ptr/byte = opts.source
+    vid size: int = zlen(path)
+    if size >= PATH_CAP { return false }
+    var end: int = size
+    vid base: int = dir_length(path)
+    while end > base && path[end - 1] != 46 { set end = end - 1 }
+    if end <= base + 1 { set end = size }
+    else { set end = end - 1 }
+    Memcpy(buf,path,end)
+    set buf[end] = 0
+    if opts.emit_c && !append_text(buf,end,".lu.c") { return false }
+    set opts.target = buf
+    return true
+}
+
+fn open_candidate(base: ptr/byte, length: int, name: ptr/byte) int {
+    var path: byte[4096]
+    vid size: int = zlen(name)
+    if length + size + 2 > PATH_CAP { return -1 }
+    var pos: int = length
+    if length > 0 {
+        Memcpy(&path[0],base,length)
+        if path[length - 1] != 47 {
+            set path[pos] = 47
+            set pos = pos + 1
+        }
+    }
+    Memcpy(&path[pos],name,size + 1)
+    vid end: int = pos + size
+    if size < 3 || !lex_word(name,size - 3,3,".lu") {
+        if append_text(&path[0],end,".lu") {
+            vid fd: int = syscall(2,&path[0],0)
+            if fd >= 0 { return fd }
+        }
+        set path[end] = 0
+    }
+    return syscall(2,&path[0],0)
+}
+
+fn open_include(files: ptr/Sources, parent: ptr/byte, name: ptr/byte) int {
+    if name[0] == 47 { return open_candidate(parent,0,name) }
+    var fd: int = open_candidate(parent,dir_length(parent),name)
+    if fd >= 0 { return fd }
+    set fd = open_candidate(parent,0,name)
+    if fd >= 0 { return fd }
+    var base: byte[4096]
+    append_text(&base[0],0,"include")
+    set fd = open_candidate(&base[0],7,name)
+    if fd >= 0 { return fd }
+    append_text(&base[0],0,"../include")
+    set fd = open_candidate(&base[0],10,name)
+    if fd >= 0 { return fd }
+    vid dir: ptr/byte = files.exe_dir
+    vid length: int = dir_length(dir)
+    Memcpy(&base[0],dir,length)
+    var level: int = length
+    loop 3 {
+        if append_text(&base[0],level,"include") {
+            set fd = open_candidate(&base[0],level + 7,name)
+            if fd >= 0 { return fd }
+        }
+        if !append_text(&base[0],level,"../") { break }
+        set level = level + 3
+    }
+    vid env: ptr/byte = files.paths
+    var i: int = 0
+    while env[i] != 0 {
+        vid start: int = i
+        while env[i] != 0 && env[i] != 58 { set i = i + 1 }
+        if i > start {
+            set fd = open_candidate(&env[start],i - start,name)
+            if fd >= 0 { return fd }
+        }
+        if env[i] == 58 { set i = i + 1 }
+    }
+    return -1
+}
+
+fn already_loaded(files: ptr/Sources, info: ptr/int64) bool {
+    vid units: ptr/SourceFile = files.files
+    var i: int = 0
+    while i < files.count {
+        vid unit: ptr/SourceFile = &units[i]
+        if unit.device == info[0] && unit.inode == info[1] { return true }
+        set i = i + 1
+    }
+    return false
+}
+
+// Resolve the actual opened file, including symlinks, before relative includes.
+fn file_path(fd: int, path: ptr/byte) bool {
+    var link: byte[4096]
+    vid decimal: string = fd
+    append_text(&link[0],0,"/proc/self/fd/")
+    append_text(&link[0],14,decimal)
+    vid n: int = syscall(89,&link[0],path,PATH_CAP)
+    if n < 0 || n >= PATH_CAP { return false }
+    set path[n] = 0
+    return true
+}
+
+fn load_import(files: ptr/Sources, tree: ptr/Ast, unit: ptr/SourceFile, directive: ptr/AstNode, depth: int) bool {
+    vid nodes: ptr/AstNode = tree.nodes
+    vid src: ptr/byte = tree.source
+    var name: byte[4096]
+    var pos: int = 0
+    var part: int = directive.first
+    while part != 0 {
+        vid n: ptr/AstNode = &nodes[part]
+        if n.length >= PATH_CAP - pos {
+            err << "include path too long" << endl
+            return false
+        }
+        if n.kind == "STR" {
+            var token: Token
+            set token.start = n.start
+            set token.length = n.length
+            set pos = lex_decode(src,&token,&name[0])
+        } else {
+            Memcpy(&name[pos],&src[n.start],n.length)
+            set pos = pos + n.length
+        }
+        set part = n.next
+    }
+    set name[pos] = 0
+    if pos == 0 || zlen(&name[0]) != pos {
+        diagnostic(unit.path,directive.line,directive.col,"invalid include path")
+        err << endl
+        return false
+    }
+    if zmatch(&name[0],"tensor.h") { set files.tensor = true return true }
+    if pos >= 4 && lex_word(&name[0],0,4,"std/") { return true }
+    vid fd: int = open_include(files,unit.path,&name[0])
+    if fd < 0 {
+        diagnostic(unit.path,directive.line,directive.col,"include file '")
+        err.put_chars(&name[0])
+        err << "' not found" << endl
+        return false
+    }
+    return load_file(files,fd,depth + 1)
+}
+
+fn append_unit(files: ptr/Sources, unit: ptr/SourceFile, src: ptr/byte, size: int) bool {
+    var program: ptr/Source = files.program
+    if !source_reserve(program,size + 1) {
+        err << "combined source too large" << endl
+        return false
+    }
+    set unit.line = files.lines + 1
+    var dst: ptr/byte = program.data
+    Memcpy(&dst[program.size],src,size)
+    vid end: int = program.size + size
+    set dst[end] = 10
+    set program.size = end + 1
+    var i: int = 0
+    while i < size {
+        if src[i] == 10 { set files.lines = files.lines + 1 }
+        set i = i + 1
+    }
+    set files.lines = files.lines + 1
+    return true
+}
+
+fn parse_unit(files: ptr/Sources, unit: ptr/SourceFile, src: ptr/byte, size: int, depth: int) bool {
+    var i: int = 0
+    while i < size {
+        if src[i] == 0 {
+            err.put_chars(unit.path)
+            err << ": error: embedded NUL in source" << endl
+            return false
+        }
+        set i = i + 1
+    }
+    var parser: Parser
+    var tree: Ast
+    var lex: Lexer
+    var token: Token
+    var ok: bool = parse_source(&parser,&tree,&lex,&token,src,size)
+    if !ok {
+        diagnostic(unit.path,token.line,token.col,parser.message)
+        err << endl
+    } else {
+        vid nodes: ptr/AstNode = tree.nodes
+        vid root: ptr/AstNode = &nodes[tree.root]
+        var id: int = root.first
+        while id != 0 && ok {
+            vid item: ptr/AstNode = &nodes[id]
+            if item.kind == "INCLUDE" { set ok = load_import(files,&tree,unit,item,depth) }
+            set id = item.next
+        }
+    }
+    ast_free(&tree)
+    return ok && append_unit(files,unit,src,size)
+}
+
+// Mark each file before descending. Device and inode also deduplicate aliases.
+fn load_file(files: ptr/Sources, fd: int, depth: int) bool {
+    var info: int64[18]
+    if syscall(5,fd,&info[0]) != 0 {
+        syscall(3,fd)
+        err << "cannot stat input" << endl
+        return false
+    }
+    if already_loaded(files,&info[0]) { syscall(3,fd) return true }
+    if files.count >= MAX_FILES || depth > 128 {
+        syscall(3,fd)
+        err << "include limit exceeded" << endl
+        return false
+    }
+    var path: ptr/byte = Alloc(PATH_CAP)
+    if int64(path) <= 0 || !file_path(fd,path) {
+        syscall(3,fd)
+        err << "cannot resolve source path" << endl
+        return false
+    }
+    vid records: ptr/SourceFile = files.files
+    var unit: ptr/SourceFile = &records[files.count]
+    set files.count = files.count + 1
+    set unit.device = info[0]
+    set unit.inode = info[1]
+    set unit.path = path
+    var input: Source
+    vid loaded: bool = read_fd(&input,fd)
+    syscall(3,fd)
+    if !loaded { return false }
+    var src: ptr/byte = input.data
+    var start: int = 0
+    if input.size >= 3 && src[0] == 239 && src[1] == 187 && src[2] == 191 { set start = 3 }
+    vid ok: bool = parse_unit(files,unit,&src[start],input.size - start,depth)
+    Del src
+    return ok
+}
+
+// Both emitters write to stdout. Redirect it only after semantic checks,
+// then publish the complete file with a same-directory rename.
+fn write_result(opts: ptr/Options, files: ptr/Sources, s: ptr/Analysis, count: int) bool {
+    vid dest: ptr/byte = opts.target
+    var info: int64[18]
+    if syscall(4,dest,&info[0]) == 0 && already_loaded(files,&info[0]) {
+        err << "output would overwrite an input file" << endl
+        return false
+    }
+    var temp: byte[4096]
+    vid prefix: int = dir_length(dest)
+    vid pid: string = syscall(39)
+    if prefix >= PATH_CAP { err << "output path too long" << endl return false }
+    Memcpy(&temp[0],dest,prefix)
+    if !append_text(&temp[0],prefix,".luc-") || !append_text(&temp[0],prefix + 5,pid) {
+        err << "output path too long" << endl
+        return false
+    }
+    // O_WRONLY | O_CREAT | O_EXCL, initially private.
+    vid fd: int = syscall(2,&temp[0],193,384)
+    if fd < 0 { err << "cannot create temporary output" << endl return false }
+    var ok: bool = syscall(33,fd,1) == 1
+    if fd != 1 { syscall(3,fd) }
+    if ok {
+        if opts.emit_c { generate(s) set ok = !s.failed }
+        else { set ok = generate_native(s,count) }
+        var permissions: int = 493
+        if opts.emit_c { set permissions = 420 }
+        if syscall(91,1,permissions) != 0 || syscall(74,1) != 0 { set ok = false }
+        if syscall(3,1) != 0 { set ok = false }
+    }
+    if ok && syscall(82,&temp[0],dest) == 0 { return true }
+    syscall(87,&temp[0])
+    err << "failed to write output" << endl
+    return false
+}
+
+fn compile_program(opts: ptr/Options, files: ptr/Sources) bool {
+    vid fd: int = syscall(2,opts.source,0)
+    if fd < 0 {
+        err.put_chars(opts.source)
+        err << ": cannot open source" << endl
+        return false
+    }
+    if !load_file(files,fd,0) { return false }
+    if files.tensor && !opts.check && !opts.emit_c {
+        err << "tensor.h needs the C backend (-c)" << endl
+        return false
+    }
+    vid program: ptr/Source = files.program
+    var parser: Parser
+    var tree: Ast
+    var lex: Lexer
+    var token: Token
+    var ok: bool = parse_source(&parser,&tree,&lex,&token,program.data,program.size)
+    if !ok {
+        source_error(files,token.line,token.col,parser.message)
+        err << endl
+    } else {
+        var analysis: Analysis
+        set analysis.sources = files
+        set analysis.tensor = files.tensor
+        set ok = analyze(&analysis,&tree)
+        if ok && !opts.check { set ok = write_result(opts,files,&analysis,tree.count) }
+    }
+    ast_free(&tree)
+    return ok
+}
+
+// Preserve argument boundaries and the environment when selecting a different
+// compiler generation. execve receives pointers into the original buffers.
+fn run_engine(opts: ptr/Options, args: ptr/Source, env: ptr/Source) {
+    var argv: ptr/int64 = Alloc(args.size + 2)
+    var envp: ptr/int64 = Alloc(env.size + 1)
+    if int64(argv) <= 0 || int64(envp) <= 0 { err << "cannot allocate argument vector" << endl return }
+    vid data: ptr/byte = args.data
+    vid vars: ptr/byte = env.data
+    set argv[0] = int64(opts.engine)
+    var i: int = zlen(data) + 1
+    var count: int = 1
+    while i < args.size {
+        vid end: int = i + zlen(&data[i]) + 1
+        if end != opts.engine_arg && i != opts.engine_arg {
+            set argv[count] = int64(&data[i])
+            set count = count + 1
+        }
+        set i = end
+    }
+    set argv[count] = 0
+    set i = 0
+    set count = 0
+    while i < env.size {
+        set envp[count] = int64(&vars[i])
+        set count = count + 1
+        set i = i + zlen(&vars[i]) + 1
+    }
+    set envp[count] = 0
+    syscall(59,opts.engine,argv,envp)
+    err << "cannot run selected compiler" << endl
+}

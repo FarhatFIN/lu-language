@@ -1,0 +1,315 @@
+// The caller owns the source buffer. Token offsets and columns count bytes.
+struct Lexer {
+    pub source: ptr/byte
+    pub size: int
+    pub pos: int
+    pub line: int
+    pub col: int
+    pub after_ptr: bool
+    pub stopped: bool
+}
+
+struct Token {
+    pub kind: str
+    pub start: int
+    pub length: int
+    pub line: int
+    pub col: int
+    pub number: int64
+    pub message: str
+}
+
+fn lex_peek(l: ptr/Lexer, offset: int) int {
+    if offset >= l.size - l.pos { return 0 }
+    vid src: ptr/byte = l.source
+    return int(src[l.pos + offset])
+}
+
+fn lexer_init(l: ptr/Lexer, source: ptr/byte, size: int) {
+    set l.source = source
+    set l.size = size
+    set l.pos = 0
+    set l.line = 1
+    set l.col = 1
+    set l.after_ptr = false
+    set l.stopped = false
+    if lex_peek(l, 0) == 239 && lex_peek(l, 1) == 187 && lex_peek(l, 2) == 191 {
+        set l.pos = 3
+    }
+}
+
+fn lex_advance(l: ptr/Lexer) {
+    if lex_peek(l, 0) == 10 {
+        set l.line = l.line + 1
+        set l.col = 1
+    } else {
+        set l.col = l.col + 1
+    }
+    set l.pos = l.pos + 1
+}
+
+fn lex_error(l: ptr/Lexer, t: ptr/Token, message: str) {
+    set t.kind = "ERROR"
+    set t.message = message
+    set l.stopped = true
+}
+
+fn lex_letter(c: int) bool {
+    return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn lex_digit(c: int) bool {
+    return c >= 48 && c <= 57
+}
+
+fn lex_word(src: ptr/byte, start: int, length: int, word: str) bool {
+    var i: int = 0
+    while i < length {
+        if word[i] == 0 || src[start + i] != word[i] { return false }
+        set i = i + 1
+    }
+    return word[i] == 0
+}
+
+fn lex_keyword(src: ptr/byte, start: int, length: int) str {
+    if lex_word(src, start, length, "include") { return "INCLUDE" }
+    if lex_word(src, start, length, "vid") { return "VID" }
+    if lex_word(src, start, length, "var") { return "VAR" }
+    if lex_word(src, start, length, "set") { return "SET" }
+    if lex_word(src, start, length, "pub") { return "PUB" }
+    if lex_word(src, start, length, "fn") { return "FN" }
+    if lex_word(src, start, length, "struct") { return "STRUCT" }
+    if lex_word(src, start, length, "if") { return "IF" }
+    if lex_word(src, start, length, "else") { return "ELSE" }
+    if lex_word(src, start, length, "while") { return "WHILE" }
+    if lex_word(src, start, length, "loop") { return "LOOP" }
+    if lex_word(src, start, length, "for") { return "FOR" }
+    if lex_word(src, start, length, "match") { return "MATCH" }
+    if lex_word(src, start, length, "case") { return "CASE" }
+    if lex_word(src, start, length, "pack") { return "PACK" }
+    if lex_word(src, start, length, "Del") { return "DEL" }
+    if lex_word(src, start, length, "return") { return "RETURN" }
+    if lex_word(src, start, length, "break") { return "BREAK" }
+    if lex_word(src, start, length, "continue") { return "CONTINUE" }
+    if lex_word(src, start, length, "in") { return "IN" }
+    if lex_word(src, start, length, "true") { return "BOOL" }
+    if lex_word(src, start, length, "false") { return "BOOL" }
+    return "IDENT"
+}
+
+fn lex_pair(c: int, next: int) str {
+    if c == 45 && next == 62 { return "ARROW" } // ->
+    if c == 46 && next == 46 { return "DOTDOT" } // ..
+    if c == 61 && next == 61 { return "EQ" } // ==
+    if c == 33 && next == 61 { return "NEQ" } // !=
+    if c == 60 && next == 61 { return "LE" } // <=
+    if c == 62 && next == 61 { return "GE" } // >=
+    if c == 38 && next == 38 { return "AND" } // &&
+    if c == 124 && next == 124 { return "OR" } // ||
+    if c == 60 && next == 60 { return "LSHIFT" } // <<
+    if c == 62 && next == 62 { return "RSHIFT" } // >>
+    return ""
+}
+
+fn lex_single(c: int) str {
+    if c == 43 { return "PLUS" } // +
+    if c == 45 { return "MINUS" } // -
+    if c == 42 { return "STAR" } // *
+    if c == 47 { return "SLASH" } // /
+    if c == 37 { return "PERCENT" } // %
+    if c == 60 { return "LT" } // <
+    if c == 62 { return "GT" } // >
+    if c == 61 { return "ASSIGN" } // =
+    if c == 33 { return "BANG" } // !
+    if c == 38 { return "AMP" } // &
+    if c == 124 { return "PIPE" } // |
+    if c == 94 { return "CARET" } // ^
+    if c == 40 { return "LPAREN" } // (
+    if c == 41 { return "RPAREN" } // )
+    if c == 91 { return "LBRACKET" } // [
+    if c == 93 { return "RBRACKET" } // ]
+    if c == 123 { return "LBRACE" } // {
+    if c == 125 { return "RBRACE" } // }
+    if c == 44 { return "COMMA" } // ,
+    if c == 58 { return "COLON" } // :
+    if c == 46 { return "DOT" } // .
+    return ""
+}
+
+fn lex_integer(l: ptr/Lexer, t: ptr/Token) {
+    var base: int64 = 10
+    if lex_peek(l, 0) == 48 {
+        vid prefix: int = lex_peek(l, 1)
+        if prefix == 120 || prefix == 88 { set base = 16 }
+        if prefix == 98 || prefix == 66 { set base = 2 }
+        if base != 10 {
+            lex_advance(l)
+            lex_advance(l)
+        }
+    }
+
+    // Two limbs allow unsigned 64-bit literals without signed overflow.
+    vid radix: int64 = int64(4294967296)
+    var hi: int64 = 0
+    var lo: int64 = 0
+    var seen: bool = false
+    var c: int = lex_peek(l, 0)
+    while lex_digit(c) || lex_letter(c) {
+        lex_advance(l)
+        if c == 95 {
+            if !seen {
+                lex_error(l, t, "invalid integer literal")
+                return
+            }
+            set seen = false
+        } else {
+            var digit: int = c - 48
+            if c >= 97 { set digit = c - 87 }
+            else { if c >= 65 { set digit = c - 55 } }
+            if int64(digit) >= base {
+                lex_error(l, t, "invalid integer literal")
+                return
+            }
+            set lo = lo * base + int64(digit)
+            set hi = hi * base + lo / radix
+            if hi >= radix {
+                lex_error(l, t, "integer literal out of range")
+                return
+            }
+            set lo = lo % radix
+            set seen = true
+        }
+        set c = lex_peek(l, 0)
+    }
+    if !seen {
+        lex_error(l, t, "invalid integer literal")
+        return
+    }
+    if hi >= radix / 2 { set hi = hi - radix }
+    set t.number = hi * radix + lo
+    set t.kind = "INT"
+}
+
+fn lex_string(l: ptr/Lexer, t: ptr/Token, angled: bool) {
+    lex_advance(l)
+    if angled { lex_advance(l) }
+    while lex_peek(l, 0) != 0 {
+        vid c: int = lex_peek(l, 0)
+        if (!angled && c == 34) || (angled && c == 194 && lex_peek(l, 1) == 187) {
+            lex_advance(l)
+            if angled { lex_advance(l) }
+            set t.kind = "STR"
+            return
+        }
+        lex_advance(l)
+        if c == 92 && lex_peek(l, 0) != 0 { lex_advance(l) }
+    }
+    lex_error(l, t, "unterminated string")
+}
+
+// Decode into caller storage of at least t.length bytes. Keep raw spans intact.
+fn lex_decode(src: ptr/byte, t: ptr/Token, dst: ptr/byte) int {
+    var width: int = 1
+    if src[t.start] == 194 { set width = 2 }
+    var i: int = t.start + width
+    var n: int = 0
+    while i < t.start + t.length - width {
+        var c: byte = src[i]
+        set i = i + 1
+        if c == 92 {
+            set c = src[i]
+            set i = i + 1
+            if c == 110 { set c = 10 }
+            if c == 114 { set c = 13 }
+            if c == 116 { set c = 9 }
+            if c == 48 { set c = 0 }
+        }
+        set dst[n] = c
+        set n = n + 1
+    }
+    set dst[n] = 0
+    return n
+}
+
+// Skip trivia before capturing a token. An unfinished comment starts at its slash.
+fn lex_skip(l: ptr/Lexer, t: ptr/Token) {
+    var c: int = lex_peek(l, 0)
+    while c != 0 {
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            lex_advance(l)
+        } else {
+            if c != 47 { return }
+            vid next: int = lex_peek(l, 1)
+            if next == 47 {
+                while lex_peek(l, 0) != 0 && lex_peek(l, 0) != 10 { lex_advance(l) }
+            } else {
+                if next != 42 { return }
+                set t.start = l.pos
+                set t.line = l.line
+                set t.col = l.col
+                lex_advance(l)
+                lex_advance(l)
+                while lex_peek(l, 0) != 42 || lex_peek(l, 1) != 47 {
+                    if lex_peek(l, 0) == 0 {
+                        lex_error(l, t, "unterminated block comment")
+                        set t.length = l.pos - t.start
+                        return
+                    }
+                    lex_advance(l)
+                }
+                lex_advance(l)
+                lex_advance(l)
+            }
+        }
+        set c = lex_peek(l, 0)
+    }
+}
+
+// One ERROR is followed by EOF. The same Token may be reused on every call.
+fn lexer_next(l: ptr/Lexer, t: ptr/Token) {
+    set t.number = 0
+    set t.message = ""
+    if !l.stopped {
+        lex_skip(l, t)
+        if l.stopped { return }
+    }
+    set t.start = l.pos
+    set t.line = l.line
+    set t.col = l.col
+    set t.length = 0
+    vid c: int = lex_peek(l, 0)
+    if l.stopped || c == 0 {
+        set t.kind = "EOF"
+        return
+    }
+    vid after_ptr: bool = l.after_ptr
+    set l.after_ptr = false
+    if lex_letter(c) {
+        while lex_letter(lex_peek(l, 0)) || lex_digit(lex_peek(l, 0)) {
+            lex_advance(l)
+        }
+        set t.length = l.pos - t.start
+        set t.kind = lex_keyword(l.source, t.start, t.length)
+        set l.after_ptr = lex_word(l.source, t.start, t.length, "ptr")
+        return
+    }
+    vid next: int = lex_peek(l, 1)
+    if lex_digit(c) {
+        lex_integer(l, t)
+    } else {
+        if c == 34 || (c == 194 && next == 171) {
+            lex_string(l, t, c == 194)
+        } else {
+            lex_advance(l)
+            set t.kind = lex_pair(c, next)
+            if t.kind != "" {
+                lex_advance(l)
+            } else {
+                set t.kind = lex_single(c)
+                if c == 47 && after_ptr { set t.kind = "PTR_SLASH" }
+                if t.kind == "" { lex_error(l, t, "unexpected character") }
+            }
+        }
+    }
+    set t.length = l.pos - t.start
+}

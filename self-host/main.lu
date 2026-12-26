@@ -1,0 +1,43 @@
+include <luc>
+
+fn main() int {
+    var args: Source
+    if !read_proc("/proc/self/cmdline",&args) { return 2 }
+    var opts: Options
+    if !cli_options(&opts,&args) {
+        err << "usage: luc [-n | -c | --check] source.lu [-o output]" << endl
+        return 2
+    }
+    if opts.help {
+        out << "Lu Compiler (Linux x86-64)" << endl
+        out << "usage: luc [-n | -c | --check] source.lu [-o output]" << endl
+        out << "  -n       static ELF (default)" << endl
+        out << "  -c       emit C11" << endl
+        out << "  --check  parse and check types only" << endl
+        out << "  --engine PATH  use another standalone Lu compiler" << endl
+        return 0
+    }
+    var target: byte[4096]
+    if !opts.check && !opts.has_target && !default_target(&opts,&target[0]) {
+        err << "invalid output path" << endl
+        return 2
+    }
+    var env: Source
+    if !read_proc("/proc/self/environ",&env) { return 2 }
+    if opts.engine_arg != 0 { run_engine(&opts,&args,&env) return 2 }
+    var executable: byte[4096]
+    vid length: int = syscall(89,"/proc/self/exe",&executable[0],PATH_CAP)
+    if length <= 0 || length >= PATH_CAP { err << "cannot resolve executable" << endl return 2 }
+    set executable[length] = 0
+    var program: Source
+    if !source_init(&program) { err << "cannot allocate source" << endl return 2 }
+    var files: Sources
+    var records: ptr/SourceFile = Alloc(MAX_FILES)
+    if int64(records) <= 0 { err << "cannot allocate file table" << endl return 2 }
+    set files.files = records
+    set files.program = &program
+    set files.paths = include_env(&env)
+    set files.exe_dir = &executable[0]
+    if !compile_program(&opts,&files) { return 1 }
+    return 0
+}

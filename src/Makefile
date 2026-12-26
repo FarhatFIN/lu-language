@@ -7,7 +7,7 @@ TARGET = luc
 SRCS = main.c lexer.c parser.c semantic.c codegen.c libraries.c util.c x86.c frontend.c
 OBJS = $(SRCS:.c=.o)
 
-.PHONY: all check lint test test-all test-cli test-native test-language test-examples test-includes clean
+.PHONY: all check lint test test-all test-cli test-native test-language test-examples test-includes test-self-host clean
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
@@ -26,7 +26,8 @@ check: $(TARGET)
 
 lint:
 	@set -e; for script in ../tests/cli_test.sh ../tests/native_test.sh \
-	    ../tests/language_test.sh ../tests/examples_test.sh ../tests/include_test.sh; do \
+	    ../tests/language_test.sh ../tests/examples_test.sh ../tests/include_test.sh \
+	    ../tests/self_host_test.sh ../tests/self_host_compiler.sh; do \
 	    sh -n "$$script"; \
 	done
 
@@ -36,6 +37,7 @@ test test-all: $(TARGET)
 	$(MAKE) test-native
 	$(MAKE) test-examples
 	$(MAKE) test-includes
+	$(MAKE) test-self-host
 
 test-cli: $(TARGET)
 	sh ../tests/cli_test.sh
@@ -51,6 +53,10 @@ test-examples: $(TARGET)
 
 test-includes: $(TARGET)
 	sh ../tests/include_test.sh
+
+test-self-host: $(TARGET)
+	sh ../tests/self_host_test.sh
+	$(MAKE) -C ../self-host verify
 
 clean:
 	rm -f $(OBJS) $(TARGET)

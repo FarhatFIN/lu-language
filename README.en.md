@@ -4,9 +4,10 @@
 
 # Lu
 
-Lu is a compiled systems language with explicit static types. Its C compiler,
-`luc`, can write a static x86-64 ELF without an external assembler or linker.
-It can also emit C11.
+Lu is a compiled systems language with explicit static types. The [compiler written
+in Lu](self-host/README.md) emits static Linux x86-64 ELF files and can
+rebuild itself. The C compiler in `src/` can bootstrap it from source.
+Both compilers can also emit C11.
 
 ```lu
 include <Uios>
@@ -44,6 +45,19 @@ The C backend emits C11:
 ./src/luc -c examples/showcase.lu -o /tmp/lu-demo.c
 gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 /tmp/lu-demo-c
+```
+
+## Compiler written in Lu
+
+The standalone compiler runs on Linux x86-64 with /proc and requires no Python.
+For the first build, use GCC or supply a previous standalone Lu compiler with
+`make self-host SEED=/absolute/path/to/luc`.
+
+```sh
+make self-host
+./self-host/build/luc examples/showcase.lu -o /tmp/lu-native
+/tmp/lu-native
+make -C self-host verify-native
 ```
 
 ## Language basics

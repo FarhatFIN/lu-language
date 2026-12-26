@@ -1,0 +1,486 @@
+include <semantic>
+
+// C identifiers use declaration IDs. User names cannot collide with C keywords,
+// runtime helpers, methods on other structs, or compiler temporaries.
+fn c_type(ty: int) {
+    if ty < 0 {
+        c_type(-ty)
+        out << "*"
+        return
+    }
+    if ty >= ARRAY_BASE { c_type(ty - ARRAY_BASE) return }
+    if ty == T_INT { out << "int32_t" return }
+    if ty == T_I64 { out << "int64_t" return }
+    if ty == T_BYTE { out << "uint8_t" return }
+    if ty == T_BOOL { out << "bool" return }
+    if ty == T_STR { out << "const char*" return }
+    if ty == T_VOID { out << "void" return }
+    if ty == T_TENSOR { out << "Tensor" return }
+    if ty == T_FLOAT { out << "double" return }
+    out << "S" << ty - TYPE_BASE
+}
+
+fn raw_token(s: ptr/Analysis, n: ptr/AstNode) {
+    vid src: ptr/byte = s.src
+    out.put_bytes(&src[n.start],n.length)
+}
+
+fn c_string(s: ptr/Analysis, n: ptr/AstNode) {
+    vid src: ptr/byte = s.src
+    var width: int = 1
+    if src[n.start] == 194 { set width = 2 }
+    var i: int = n.start + width
+    out << "\""
+    while i < n.start + n.length - width {
+        var c: int = int(src[i])
+        set i = i + 1
+        if c == 92 {
+            set c = int(src[i])
+            set i = i + 1
+            if c == 110 { set c = 10 }
+            if c == 114 { set c = 13 }
+            if c == 116 { set c = 9 }
+            if c == 48 { set c = 0 }
+        }
+        if c < 32 || c == 92 || c == 34 || c == 63 || c > 126 {
+            out << "\\" << c / 64 << c / 8 % 8 << c % 8
+        } else { out << byte(c) }
+    }
+    out << "\""
+}
+
+fn emit_value(s: ptr/Analysis, id: int, want: int) {
+    vid ty: int = at(s,id).ty
+    if want == T_STR && ty != T_STR {
+        if ty == T_BOOL { out << "lu_bool(" }
+        else { out << "lu_number(" }
+        emit_expr(s,id)
+        out << ")"
+    } else { emit_expr(s,id) }
+}
+
+fn emit_receiver(s: ptr/Analysis, id: int) {
+    if at(s,id).ty > 0 { out << "&" }
+    emit_expr(s,id)
+}
+
+fn emit_call(s: ptr/Analysis, n: ptr/AstNode) {
+    vid callee: ptr/AstNode = at(s,n.first)
+    var comma: bool = false
+    if n.symbol != 0 {
+        out << "f" << n.symbol << "("
+        if callee.kind == "FIELD" {
+            emit_receiver(s,callee.first)
+            set comma = true
+        }
+    } else {
+        if named(s,n.first,"Alloc") {
+            out << "calloc("
+            emit_expr(s,n.last)
+            out << ",sizeof("
+            c_type(-n.ty)
+            out << "))"
+            return
+        }
+        if named(s,n.first,"Memcpy") { out << "memcpy(" }
+        else if named(s,n.first,"Memset") { out << "memset(" }
+        else if primitive(s,n.first) != 0 {
+            out << "("
+            c_type(n.ty)
+            out << ")("
+        } else {
+            raw_token(s,callee)
+            out << "("
+        }
+    }
+    var arg: int = callee.next
+    while arg != 0 {
+        if comma { out << "," }
+        emit_expr(s,arg)
+        set comma = true
+        set arg = next_id(s,arg)
+    }
+    out << ")"
+}
+
+fn emit_items(s: ptr/Analysis, n: ptr/AstNode) {
+    out << "{"
+    var item: int = n.first
+    if item == 0 { out << "0" }
+    while item != 0 {
+        emit_value(s,item,n.ty - ARRAY_BASE)
+        set item = next_id(s,item)
+        if item != 0 { out << "," }
+    }
+    out << "}"
+}
+
+fn emit_binary(s: ptr/Analysis, n: ptr/AstNode) {
+    vid left: int = n.first
+    vid right: int = n.last
+    vid ty: int = at(s,left).ty
+    if n.symbol != 0 {
+        out << "f" << n.symbol << "("
+        emit_receiver(s,left)
+        out << ","
+        if n.token_kind == "RSHIFT" { out << "&" }
+        emit_expr(s,right)
+        out << ")"
+        return
+    }
+    if n.token_kind == "IN" {
+        out << "lu_in_" << at(s,right).ty - ARRAY_BASE << "("
+        emit_expr(s,left)
+        out << ","
+        emit_expr(s,right)
+        out << ","
+        emit_count(s,right)
+        out << ")"
+        return
+    }
+    if ty == T_STR {
+        out << "(strcmp("
+        emit_expr(s,left)
+        out << ","
+        emit_expr(s,right)
+        out << ")"
+        raw_token(s,n)
+        out << "0)"
+        return
+    }
+    out << "("
+    emit_expr(s,left)
+    out << " "
+    raw_token(s,n)
+    out << " "
+    emit_expr(s,right)
+    out << ")"
+}
+
+fn emit_count(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    if n.kind == "ARRAY" { out << n.number return }
+    out << "(sizeof("
+    emit_expr(s,id)
+    out << ")/sizeof("
+    c_type(n.ty - ARRAY_BASE)
+    out << "))"
+}
+
+fn emit_expr(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "IDENT" { out << "v" << n.symbol return }
+    if k == "INT" {
+        vid decimal: string = n.number
+        if n.number == -int64(9223372036854775807) - 1 { out << "INT64_MIN" }
+        else { out << "(" << decimal << ")" }
+        return
+    }
+    if k == "STR" { c_string(s,n) return }
+    if k == "BOOL" { raw_token(s,n) return }
+    if k == "BINARY" { emit_binary(s,n) return }
+    if k == "CALL" { emit_call(s,n) return }
+    if k == "ARRAY" {
+        out << "("
+        c_type(n.ty)
+        out << "[])"
+        emit_items(s,n)
+        return
+    }
+    if k == "UNARY" {
+        out << "("
+        raw_token(s,n)
+        emit_expr(s,n.first)
+        out << ")"
+        return
+    }
+    if k == "FIELD" {
+        out << "("
+        emit_expr(s,n.first)
+        if at(s,n.first).ty < 0 { out << ")->" }
+        else { out << ")." }
+        out << "v" << n.symbol
+        return
+    }
+    if k == "INDEX" {
+        if at(s,n.first).ty == T_STR { out << "((uint8_t)" }
+        emit_expr(s,n.first)
+        out << "["
+        emit_expr(s,n.last)
+        out << "]"
+        if at(s,n.first).ty == T_STR { out << ")" }
+        return
+    }
+    problem(s,id,"unsupported expression")
+}
+
+fn c_decl(s: ptr/Analysis, id: int, type_id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    c_type(n.ty)
+    out << " v" << id
+    if n.ty >= ARRAY_BASE { out << "[" << at(s,at(s,type_id).last).number << "]" }
+}
+
+fn emit_binding(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    vid type_id: int = next_id(s,n.first)
+    c_decl(s,id,type_id)
+    out << "="
+    if type_id == n.last {
+        if n.ty == T_STR { out << "\"\"" }
+        else { out << "{0}" }
+    } else if n.ty >= ARRAY_BASE { emit_items(s,at(s,n.last)) }
+    else { emit_value(s,n.last,n.ty) }
+    out << ";" << endl
+}
+
+fn emit_match(s: ptr/Analysis, id: int, n: ptr/AstNode) {
+    vid ty: int = at(s,n.first).ty
+    out << "{"
+    c_type(ty)
+    out << " m" << id << "="
+    emit_expr(s,n.first)
+    out << ";" << endl
+    var arm: int = next_id(s,n.first)
+    while arm != 0 {
+        vid branch: ptr/AstNode = at(s,arm)
+        if branch.kind == "CASE" {
+            if ty == T_STR { out << "if(!strcmp(m" << id << "," }
+            else { out << "if(m" << id << "==" }
+            emit_expr(s,branch.first)
+            if ty == T_STR { out << ")" }
+            out << ")"
+        }
+        emit_stmt(s,branch.last)
+        set arm = branch.next
+        if arm != 0 { out << "else " }
+    }
+    out << "}" << endl
+}
+
+fn emit_loop(s: ptr/Analysis, id: int, n: ptr/AstNode) {
+    var seq_id: int = n.first
+    if n.kind == "FOR" { set seq_id = next_id(s,n.first) }
+    vid seq: ptr/AstNode = at(s,seq_id)
+    out << "{"
+    if n.kind == "LOOP" {
+        out << "int64_t end" << id << "="
+        emit_expr(s,seq_id)
+        out << ";for(int64_t i=0;i<end" << id << ";++i){"
+    } else if seq.kind == "RANGE" {
+        out << "int v" << id << "="
+        emit_expr(s,seq.first)
+        out << ";int end" << id << "="
+        emit_expr(s,seq.last)
+        out << ";for(;v" << id << "<end" << id << ";++v" << id << "){"
+    } else {
+        c_type(n.ty)
+        out << " *items="
+        emit_expr(s,seq_id)
+        out << ";for(size_t i=0;i<"
+        emit_count(s,seq_id)
+        out << ";++i){"
+        c_type(n.ty)
+        out << " v" << id << "=items[i];"
+    }
+    emit_stmt(s,n.last)
+    out << "}}" << endl
+}
+
+fn emit_stmt(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    vid k: str = n.kind
+    if k == "BLOCK" {
+        out << "{" << endl
+        var item: int = n.first
+        while item != 0 {
+            emit_stmt(s,item)
+            set item = next_id(s,item)
+        }
+        out << "}" << endl
+        return
+    }
+    if k == "VAR" || k == "VID" { emit_binding(s,id) return }
+    if k == "IF" || k == "WHILE" {
+        raw_token(s,n)
+        out << "("
+        emit_expr(s,n.first)
+        out << ")"
+        vid body: int = next_id(s,n.first)
+        emit_stmt(s,body)
+        if body != n.last { out << "else " emit_stmt(s,n.last) }
+        return
+    }
+    if k == "MATCH" { emit_match(s,id,n) return }
+    if k == "FOR" || k == "LOOP" { emit_loop(s,id,n) return }
+    if k == "RETURN" {
+        out << "return "
+        if n.first != 0 { emit_expr(s,n.first) }
+    } else if k == "BREAK" || k == "CONTINUE" { raw_token(s,n) }
+    else if k == "DEL" {
+        out << "free("
+        emit_expr(s,n.first)
+        out << ")"
+    } else if k == "SET" {
+        emit_expr(s,n.first)
+        out << "="
+        emit_value(s,n.last,at(s,n.first).ty)
+    } else { emit_expr(s,id) }
+    out << ";" << endl
+}
+
+fn emit_function(s: ptr/Analysis, id: int, prototype: bool) {
+    vid n: ptr/AstNode = at(s,id)
+    c_type(n.ty)
+    out << " f" << id << "("
+    var param: int = next_id(s,n.first)
+    if at(s,param).kind != "PARAM" { out << "void" }
+    while at(s,param).kind == "PARAM" {
+        c_decl(s,param,first(s,param))
+        set param = next_id(s,param)
+        if at(s,param).kind == "PARAM" { out << "," }
+    }
+    out << ")"
+    if prototype { out << ";" << endl }
+    else { emit_stmt(s,n.last) }
+}
+
+fn emit_functions(s: ptr/Analysis, prototype: bool) {
+    var id: int = s.top
+    while id != 0 {
+        vid n: ptr/AstNode = at(s,id)
+        if n.kind == "FUNCTION" { emit_function(s,id,prototype) }
+        if n.kind == "STRUCT" {
+            var field: int = next_id(s,n.first)
+            while field != 0 {
+                if at(s,field).kind == "FUNCTION" { emit_function(s,field,prototype) }
+                set field = next_id(s,field)
+            }
+        }
+        set id = n.next
+    }
+}
+
+fn emit_struct(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
+    var field: int = next_id(s,decl_name(s,id))
+    out << "struct S" << id << "{" << endl
+    var offset: int = 0
+    var fields: int = 0
+    while field != 0 {
+        vid f: ptr/AstNode = at(s,field)
+        if f.kind == "BIT_FIELD" {
+            vid src: ptr/byte = s.src
+            var start: int = 0
+            var i: int = 3
+            while i < f.length {
+                set start = start * 10 + int(src[f.start + i]) - 48
+                set i = i + 1
+            }
+            vid end: int = int(at(s,f.first).number) + 1
+            vid word: int = primitive(s,n.first)
+            if start < offset || start >= end || end > 32 || (word == T_BYTE && end > 8) {
+                problem(s,field,"invalid packed field range")
+                return
+            }
+            if start > offset {
+                if word == T_BYTE { out << "uint8_t" } else { out << "uint32_t" }
+                out << ":" << start - offset << ";"
+            }
+            if word == T_BYTE { out << "uint8_t" } else { out << "uint32_t" }
+            out << " v" << field << ":" << end - start << ";" << endl
+            set offset = end
+            set fields = fields + 1
+        } else if f.kind != "FUNCTION" {
+            c_decl(s,field,f.first)
+            out << ";" << endl
+            set fields = fields + 1
+        }
+        set field = f.next
+    }
+    if fields == 0 { out << "uint8_t empty;" }
+    out << "};" << endl
+}
+
+fn runtime(s: ptr/Analysis) {
+    out << "#define _GNU_SOURCE" << endl
+    out << "#include <stdint.h>" << endl
+    out << "#include <stdbool.h>" << endl
+    out << "#include <stdlib.h>" << endl
+    out << "#include <stdio.h>" << endl
+    out << "#include <string.h>" << endl
+    out << "#include <unistd.h>" << endl
+    if s.tensor { out << "#include <tensor.h>" << endl }
+    out << "static inline const char *lu_bool(bool b){return b?\"true\":\"false\";}" << endl
+    out << "static inline const char *lu_number(int64_t v){" << endl
+    out << "static char *page; static size_t left;" << endl
+    out << "if(left<21){page=malloc(4096);if(!page)abort();left=4096;}" << endl
+    out << "char *p=page+4096-left;left-=1+snprintf(p,21,\"%lld\",(long long)v);return p;}" << endl
+    var ty: int = T_INT
+    while ty <= T_STR {
+        out << "static inline bool lu_in_" << ty << "("
+        c_type(ty)
+        out << " x,"
+        c_type(ty)
+        out << " *a,size_t n){for(size_t i=0;i<n;++i)if("
+        if ty == T_STR { out << "!strcmp(x,a[i])" } else { out << "x==a[i]" }
+        out << ")return true;return false;}" << endl
+        set ty = ty + 1
+    }
+}
+
+fn generate(s: ptr/Analysis) {
+    if s.entry == 0 {
+        err << "missing main function" << endl
+        set s.failed = true
+        return
+    }
+    runtime(s)
+    var id: int = s.top
+    while id != 0 {
+        vid forward: ptr/AstNode = at(s,id)
+        if forward.kind == "STRUCT" || forward.kind == "PACK" {
+            out << "typedef struct S" << id << " S" << id << ";" << endl
+        }
+        set id = forward.next
+    }
+    set id = s.top
+    while id != 0 {
+        vid aggregate_node: ptr/AstNode = at(s,id)
+        if aggregate_node.kind == "STRUCT" || aggregate_node.kind == "PACK" { emit_struct(s,id) }
+        set id = aggregate_node.next
+    }
+    emit_functions(s,true)
+    set id = s.top
+    while id != 0 {
+        vid global_decl: ptr/AstNode = at(s,id)
+        if global_decl.kind == "VID" {
+            c_decl(s,id,next_id(s,global_decl.first))
+            out << ";" << endl
+        }
+        set id = global_decl.next
+    }
+    emit_functions(s,false)
+    out << "int main(void){" << endl
+    set id = s.top
+    while id != 0 {
+        vid binding_node: ptr/AstNode = at(s,id)
+        if binding_node.kind == "VID" {
+            if binding_node.last != next_id(s,binding_node.first) {
+                if binding_node.ty >= ARRAY_BASE {
+                    out << "memcpy(v" << id << ","
+                    emit_expr(s,binding_node.last)
+                    out << ",sizeof(v" << id << "[0])*" << at(s,binding_node.last).number << ");" << endl
+                } else {
+                    out << "v" << id << "="
+                    emit_value(s,binding_node.last,binding_node.ty)
+                    out << ";" << endl
+                }
+            } else if binding_node.ty == T_STR { out << "v" << id << "=\"\";" << endl }
+        }
+        set id = binding_node.next
+    }
+    if at(s,s.entry).ty == T_INT { out << "return " }
+    out << "f" << s.entry << "();}" << endl
+}

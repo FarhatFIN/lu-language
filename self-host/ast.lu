@@ -1,0 +1,91 @@
+include <lexer>
+
+// Node zero is the absent link. Each node borrows its leading token's
+// byte span from the source; children are linked in source order.
+struct AstNode {
+    pub kind: str
+    pub token_kind: str
+    pub start: int
+    pub length: int
+    pub line: int
+    pub col: int
+    pub number: int64
+    pub first: int
+    pub last: int
+    pub next: int
+    pub parent: int
+    // Filled by semantic analysis. Node zero means no declaration.
+    pub ty: int
+    pub symbol: int
+    pub previous: int
+    pub deleted: bool
+}
+
+struct Ast {
+    pub source: ptr/byte
+    pub nodes: ptr/AstNode
+    pub count: int
+    pub capacity: int
+    pub root: int
+}
+
+fn ast_init(tree: ptr/Ast, source: ptr/byte, capacity: int) bool {
+    set tree.count = 0
+    set tree.root = 0
+    set tree.capacity = 0
+    if capacity < 1 || capacity > 30000000 { return false }
+    var nodes: ptr/AstNode = Alloc(capacity + 1)
+    if int64(nodes) <= 0 { return false }
+    set tree.nodes = nodes
+    set tree.source = source
+    set tree.capacity = capacity
+    return true
+}
+
+fn ast_free(tree: ptr/Ast) {
+    if tree.capacity > 0 {
+        var nodes: ptr/AstNode = tree.nodes
+        Del nodes
+        set tree.capacity = 0
+        set tree.count = 0
+        set tree.root = 0
+    }
+}
+
+fn ast_new(tree: ptr/Ast, kind: str, token: ptr/Token) int {
+    if tree.count >= tree.capacity { return 0 }
+    set tree.count = tree.count + 1
+    vid nodes: ptr/AstNode = tree.nodes
+    var node: ptr/AstNode = &nodes[tree.count]
+    set node.kind = kind
+    set node.token_kind = token.kind
+    set node.start = token.start
+    set node.length = token.length
+    set node.line = token.line
+    set node.col = token.col
+    set node.number = token.number
+    set node.first = 0
+    set node.last = 0
+    set node.next = 0
+    set node.parent = 0
+    set node.ty = 0
+    set node.symbol = 0
+    set node.previous = 0
+    set node.deleted = false
+    return tree.count
+}
+
+fn ast_append(tree: ptr/Ast, parent: int, child: int) {
+    if parent == 0 || child == 0 { return }
+    vid nodes: ptr/AstNode = tree.nodes
+    var owner: ptr/AstNode = &nodes[parent]
+    var item: ptr/AstNode = &nodes[child]
+    set item.parent = parent
+    if owner.last == 0 {
+        set owner.first = child
+    } else {
+        var tail: ptr/AstNode = &nodes[owner.last]
+        set tail.next = child
+    }
+    set owner.last = child
+}
