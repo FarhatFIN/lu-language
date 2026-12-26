@@ -1,7 +1,7 @@
 # Linux x86-64 bootstrap compiler
 
 `luc-linux-x86_64` is the frozen, statically linked Lu compiler built from
-commit `f4a1e30e85519f7dccfcd6cf42888d505ac8d3ef`. It is a build input.
+commit `88ae8fa9396dc5f48677635db3974978aa7cc070`. It is a build input.
 The default build checks its SHA-256, compiles the current Lu sources twice
 and compares the resulting executables. The checksum detects corruption.
 Use `make SEED=/absolute/path/to/trusted/luc` to supply an independent seed.
@@ -12,7 +12,7 @@ provenance check uses the historical build in a separate directory.
 
 ```sh
 dir=$(mktemp -d)
-git archive f4a1e30e85519f7dccfcd6cf42888d505ac8d3ef | tar -x -C "$dir"
+git archive 88ae8fa9396dc5f48677635db3974978aa7cc070 | tar -x -C "$dir"
 make -C "$dir" CC=false
 cmp "$dir/src/luc" bootstrap/luc-linux-x86_64
 sha256sum -c bootstrap/SHA256SUMS
