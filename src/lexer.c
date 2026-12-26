@@ -280,7 +280,6 @@ const char *token_type_name(TokenType t) {
         case TOK_NEWLINE: return "NEWLINE";
         case TOK_UNKNOWN: return "UNKNOWN";
         case TOK_ERROR: return "ERROR";
-        case TOK_INCL: return "INCL";
         case TOK_VID: return "VID";
         case TOK_VAR: return "VAR";
         case TOK_PUB: return "PUB";
@@ -289,7 +288,7 @@ const char *token_type_name(TokenType t) {
         case TOK_FOR: return "FOR";
         case TOK_MATCH: return "MATCH";
         case TOK_PACK: return "PACK";
-        case TOK_RET: return "RET";
+        case TOK_RETURN: return "RETURN";
         case TOK_BREAK: return "BREAK";
         case TOK_CONTINUE: return "CONTINUE";
         case TOK_IN: return "IN";
@@ -305,7 +304,7 @@ typedef struct {
     TokenType type;
 } KeywordEntry;
 static const KeywordEntry KEYWORD[] = {
-    { "incl", TOK_INCL },
+    { "include", TOK_INCLUDE },
     { "vid", TOK_VID },
     { "var", TOK_VAR },
     { "set", TOK_SET },
@@ -321,7 +320,7 @@ static const KeywordEntry KEYWORD[] = {
     { "case", TOK_CASE },
     { "pack", TOK_PACK },
     { "Del", TOK_DEL },
-    { "ret", TOK_RET },
+    { "return", TOK_RETURN },
     { "break", TOK_BREAK },
     { "continue", TOK_CONTINUE },
     { "in", TOK_IN },

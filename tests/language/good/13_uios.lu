@@ -2,7 +2,7 @@
 // Uios: потоки ввода-вывода в духе <iostream>.
 // Здесь проверяется и вывод (`<<`, методы put_*), и ввод (`>>`, get_line).
 
-incl <Uios>
+include <Uios>
 
 fn main() int {
     out << "hello" << endl
@@ -38,5 +38,5 @@ fn main() int {
     out << "byte=" << one << endl
 
     err << "stderr works" << endl
-    ret 0
+    return 0
 }

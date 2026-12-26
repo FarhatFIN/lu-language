@@ -2,7 +2,7 @@
 
 [Русский](RELEASE.md) | **English**
 
-Source files have no header and start with `incl` or a declaration.
+Source files have no header and start with `include` or a declaration.
 
 ## Build
 

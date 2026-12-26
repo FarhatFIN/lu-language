@@ -1,6 +1,6 @@
-incl <Uios>
+include <Uios>
 
-incl <std/io>
+include <std/io>
 
 vid LIMIT: int = 100
 
@@ -18,12 +18,12 @@ struct Hero {
 
 fn clamp(value: int, low: int, high: int) int {
     if value < low {
-        ret low
+        return low
     }
     if value > high {
-        ret high
+        return high
     }
-    ret value
+    return value
 }
 
 fn main() int {
@@ -53,5 +53,5 @@ fn main() int {
     var p: ptr/byte = Alloc(8)
     Memset(p, 0, 8)
     Del p
-    ret 0
+    return 0
 }

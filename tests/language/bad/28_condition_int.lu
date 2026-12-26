@@ -2,7 +2,7 @@
 fn main() int {
     vid x: int = 1
     if x {
-        ret 1
+        return 1
     }
-    ret 0
+    return 0
 }

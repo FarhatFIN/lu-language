@@ -1,5 +1,5 @@
 
-incl <Uios>
+include <Uios>
 
 fn main() int {
     out << "Как тебя зовут? " << endl
@@ -13,5 +13,5 @@ fn main() int {
     out << "Привет, " << n << " байт по имени "
     out.put_chars(&name[0])
     out << ", " << age << " лет" << endl
-    ret 0
+    return 0
 }

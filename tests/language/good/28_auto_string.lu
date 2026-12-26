@@ -1,11 +1,11 @@
-incl <Uios>
+include <Uios>
 
 vid answer: string = 42
 vid enabled: string = true
 
 fn as_text(n: int64) string {
     vid text: string = n
-    ret text
+    return text
 }
 
 fn main() int {
@@ -29,5 +29,5 @@ fn main() int {
     var arr: string[3] = [1, false, "ok"]
     set arr[0] = -9
     out << arr[0] << " " << arr[1] << " " << arr[2] << endl
-    ret 0
+    return 0
 }

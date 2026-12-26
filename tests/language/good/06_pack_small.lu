@@ -1,6 +1,6 @@
-incl <Uios>
+include <Uios>
 
-incl <std/io>
+include <std/io>
 
 pack byte Small {
     vid0..1 lit: bool = false
@@ -12,5 +12,5 @@ fn main() int {
     if f.lit {
         out << "включено" << endl
     }
-    ret 0
+    return 0
 }

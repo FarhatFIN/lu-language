@@ -1,10 +1,10 @@
-incl <Uios>
+include <Uios>
 
 fn print(n: int) int {
-    ret n + 1
+    return n + 1
 }
 
 fn main() int {
     out << "$foo" << " " << "$bar" << " " << print(41) << endl
-    ret 0
+    return 0
 }

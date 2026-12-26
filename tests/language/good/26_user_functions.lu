@@ -1,7 +1,7 @@
-incl <Uios>
-fn sys(n: int) int { ret n + 2 }
-fn max(n: int) int { ret n + 1 }
+include <Uios>
+fn sys(n: int) int { return n + 2 }
+fn max(n: int) int { return n + 1 }
 fn main() int {
     out << sys(99999) << " " << max(41) << endl
-    ret 0
+    return 0
 }

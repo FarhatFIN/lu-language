@@ -9,15 +9,15 @@ Lu - компилируемый системный язык с явными ст
 внешнего ассемблера или линкера. Второй бэкенд выдаёт C11.
 
 ```lu
-incl <Uios>
+include <Uios>
 
 fn main() int {
     out << "Привет, Lu!" << endl
-    ret 0
+    return 0
 }
 ```
 
-Файл сразу начинается с `incl` или объявления. Заголовок `Lu` не нужен.
+Файл сразу начинается с `include` или объявления. Заголовок `Lu` не нужен.
 
 ## Быстрый старт
 
@@ -47,14 +47,14 @@ gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 ## Основы языка
 
 ```lu
-incl <Uios>
+include <Uios>
 
 struct Counter {
     value: int
 
     fn add(self, step: int) int {
         set self.value = self.value + step
-        ret self.value
+        return self.value
     }
 }
 
@@ -64,18 +64,18 @@ fn main() int {
     for i in 0..limit {
         out << counter.add(i) << endl
     }
-    ret 0
+    return 0
 }
 ```
 
 - `vid` - неизменяемая привязка; `var` - изменяемая; `set` - присваивание.
 - Тип обязателен: `byte`, `int`, `int64`, `bool`, `str`, `ptr/T`, `T[N]`.
-- Функции - `fn`, возврат - `ret`, точка входа - `main`.
+- Функции - `fn`, возврат - `return`, точка входа - `main`.
 - Управление - `if`, `else`, `while`, `loop`, `for`, `match`, `break`, `continue`.
 - Структуры имеют поля и методы с явным `self`; поля закрыты по умолчанию,
   `pub` открывает доступ снаружи.
 - `pack` описывает битовые поля; `Alloc`, `Memcpy`, `Memset`, `Del` - память.
-- `incl` включает библиотеки с поиском по каталогам и защитой от повторов.
+- `include` включает библиотеки с поиском по каталогам и защитой от повторов.
 
 Неявных числовых преобразований, затенения имён и изменяемых глобальных
 переменных нет. Условия требуют `bool`. Точки с запятой не используются.
@@ -97,14 +97,14 @@ ELF без libc. Для этого доступны `ptr/T`, фиксирова�
 ## Потоки
 
 ```lu
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var number: int = 0
     out << "Число: "
     in >> number
     out << "Получено: " << number << endl
-    ret 0
+    return 0
 }
 ```
 
@@ -119,7 +119,7 @@ fn main() int {
 |---|---|---|
 | Основные типы, структуры, методы, массивы, `pack` | Да | Да |
 | `Uios`, системные вызовы Linux | Да | Да |
-| `Tensor` через `incl <tensor.h>` | Нет | Да |
+| `Tensor` через `include <tensor.h>` | Нет | Да |
 
 Для Tensor добавьте `-Iinclude -lm` при сборке C. Произвольные C-заголовки,
 X11, `float`, `auto`, `Vector`, f-строки и конкатенация `str` не входят
@@ -137,7 +137,7 @@ make check
 ```
 
 Набор проверяет CLI, синтаксис, диагностику, паритет бэкендов, примеры и
-`incl`. Сгенерированный C11 собирается с `-Wall -Wextra -Wpedantic -Werror`.
+`include`. Сгенерированный C11 собирается с `-Wall -Wextra -Wpedantic -Werror`.
 
 ## Документация
 
@@ -153,7 +153,7 @@ make check
 
 ```text
 src/main.c       CLI и запуск программы
-src/frontend.c   проверка публичного синтаксиса, типов и incl
+src/frontend.c   проверка публичного синтаксиса, типов и include
 src/lexer.c      лексер внутреннего представления
 src/parser.c     построение общего AST
 src/semantic.c   дополнительный анализ C-бэкенда

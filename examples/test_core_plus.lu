@@ -1,16 +1,16 @@
-incl <Uios>
+include <Uios>
 
 struct Vec2 {
     pub x: int
     pub y: int
 
     fn sum(self) int {
-        ret self.x + self.y
+        return self.x + self.y
     }
 }
 
 fn add(a: int, b: int) int {
-    ret a + b
+    return a + b
 }
 
 fn main() int {
@@ -35,5 +35,5 @@ fn main() int {
     var ptotal: int = p.sum()
     out << ptotal << endl
     Del p
-    ret 0
+    return 0
 }

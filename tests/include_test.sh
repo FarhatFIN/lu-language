@@ -6,24 +6,24 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir -p "$work/project" "$work/cwd" "$work/env"
 cat > "$work/project/lib.lu" <<'LU'
-incl <other>
-fn value() int { ret 42 }
+include <other>
+fn value() int { return 42 }
 LU
 cat > "$work/project/other.lu" <<'LU'
-incl <lib>
+include <lib>
 LU
 cat > "$work/project/main.lu" <<'LU'
-incl <lib>
-incl <./lib.lu>
-incl <other>
-incl <Uios>
+include <lib>
+include <./lib.lu>
+include <other>
+include <Uios>
 fn main() int {
     out << value() << endl
-    ret 0
+    return 0
 }
 LU
 cat > "$work/cwd/lib.lu" <<'LU'
-fn value() int { ret 99 }
+fn value() int { return 99 }
 LU
 cd "$work/cwd"
 for backend in n c; do
@@ -50,8 +50,8 @@ for backend in n c; do
     mv "$work/project/lib.off" "$work/project/lib.lu"
     mv "$work/project/other.off" "$work/project/other.lu"
 done
-printf 'fn env_value() int { ret 17 }\n' > "$work/env/envlib.lu"
-printf 'incl "envlib"\nincl <Uios>\nfn main() int { out << env_value() << endl\nret 0 }\n' > "$work/env-main.lu"
+printf 'fn env_value() int { return 17 }\n' > "$work/env/envlib.lu"
+printf 'include "envlib"\ninclude <Uios>\nfn main() int { out << env_value() << endl\nreturn 0 }\n' > "$work/env-main.lu"
 LU_INCLUDE="$work/absent:$work/env" "$luc" "$work/env-main.lu" -o "$work/program" 2> "$work/log"
 test "$("$work/program")" = 17
 printf 'Lu\n' > "$work/env/envlib.lu"

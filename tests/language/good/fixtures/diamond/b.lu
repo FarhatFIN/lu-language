@@ -1,5 +1,5 @@
-incl <./d>
+include <./d>
 
 fn from_b() int {
-    ret twice(2)
+    return twice(2)
 }

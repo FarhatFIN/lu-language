@@ -40,8 +40,8 @@ digit  = "0"…"9" ;
 Cyrillic in identifiers is not an identifier character and is rejected by the
 lexer ("unexpected character").
 
-Reserved words (19): `incl, vid, var, set, pub, fn, struct, if, else, while,
-loop, for, match, case, pack, Del, ret, break, continue`. `in` is contextual:
+Reserved words (19): `include, vid, var, set, pub, fn, struct, if, else, while,
+loop, for, match, case, pack, Del, return, break, continue`. `in` is contextual:
 it separates a `for` variable from its iterable and is the membership operator
 between expressions, but names the Uios input stream at the start of an
 expression. `true` and
@@ -90,8 +90,8 @@ the parser remains open (U-10).
 
 ```ebnf
 program   = { item } ;
-item      = incl | global | struct | pack | fn ;
-incl      = "incl" ( "<" path ">" | STR ) ;
+item      = include | global | struct | pack | fn ;
+include      = "include" ( "<" path ">" | STR ) ;
 path      = IDENT { "/" IDENT } ;
 global    = "vid" IDENT ":" type [ "=" expr ] ;
 
@@ -108,7 +108,7 @@ typeatom  = "byte" | "int" | "int64" | "bool" | "str" | "string" | "void" | IDEN
 
 block     = "{" { stmt } "}" ;
 stmt      = bind | assign | if | while | loop | for | match
-          | free | call | ret | "break" | "continue" ;
+          | free | call | return | "break" | "continue" ;
 
 bind      = ( "vid" | "var" ) IDENT ":" type [ "=" expr ] ;
 assign    = "set" place "=" expr ;
@@ -128,7 +128,7 @@ bitfield  = BITNAME ".." INT IDENT ":" typeatom [ "=" LITERAL ] ;
 free      = "Del" place ;
 call      = IDENT "(" [ args ] ")" ;
 args      = expr { "," expr } ;
-ret       = "ret" [ expr ] ;
+return       = "return" [ expr ] ;
 
 expr      = logic_or ;
 logic_or  = logic_and { "||" logic_and } ;
@@ -143,8 +143,7 @@ primary   = INT | STR | "true" | "false" | IDENT | "(" expr ")"
 LITERAL   = INT | STR | "true" | "false" ;
 ```
 
-`return` is **not** a Lu
-keyword (`unexpected token 'return'`); use `ret`.
+Use `return` to leave a function and `include` to load a library.
 
 ## 4. Types
 
@@ -225,7 +224,7 @@ Operator precedence follows §3 from lowest to highest: `||`, `&&`, comparison
 It does not accept a range; `a..b` is the range form of a `for` loop.
 Evidence: `tests/language/good/21_membership.lu`.
 
-With `incl <Uios>`, use `out << a << " " << b << endl` for a line of output.
+With `include <Uios>`, use `out << a << " " << b << endl` for a line of output.
 Spaces and line endings are explicit. `Pr` and `PrBits` are no longer built-ins.
 
 Evaluation order between arguments and between an assignment's left and right
@@ -248,8 +247,8 @@ sides is **unspecified** (U-09): programs MUST NOT depend on it.
   types MUST have an `else` branch ("match on str needs an else branch");
   `match` on `bool` MAY omit it. `match` on `str` compares content, not
   addresses.
-- `ret e` returns. `ret` without an expression is allowed only in `void`
-  functions ("non-void function must return a value"), and `ret e` is rejected
+- `return e` returns. `return` without an expression is allowed only in `void`
+  functions ("non-void function must return a value"), and `return e` is rejected
   in a `void` function ("void function must not return a value"). A non-`void`
   function MUST return on every path: falling off the
   end of the body is rejected ("missing return in non-void function 'f'"). The
@@ -257,7 +256,7 @@ sides is **unspecified** (U-09): programs MUST NOT depend on it.
   reachable statement returns; `if`/`else if`/`else` returns when a final
   `else` exists and every branch returns; `match` returns when it has `else`
   and every `case` and the `else` return. `while`, `loop` and `for` may run
-  zero times, so a `ret` inside a loop does not count - place a `ret` after the
+  zero times, so a `return` inside a loop does not count - place a `return` after the
   loop. The same rule applies to non-`void` methods ("missing return in
   non-void method 'S.m'").
 - `Del p` is a statement, not an expression.
@@ -285,7 +284,7 @@ state must be declared immutable with 'vid'").
 Evidence: `tests/language/good/09_fn.lu`, `10_main.lu`;
 `tests/language/bad/40_legacy_return_arrow.lu`.
 
-## 8. Program structure and `incl`
+## 8. Program structure and `include`
 
 Files MUST NOT use the retired standalone `Lu` source marker. It is rejected
 with `source header 'Lu' was removed; start with a declaration or include`.
@@ -293,7 +292,7 @@ Comments, blank lines and a UTF-8 BOM may precede the first declaration.
 Evidence: `tests/cli_test.sh`, `tests/include_test.sh`,
 `tests/language/bad/39_legacy_header.lu`.
 
-`incl <name>` or `incl "name"` inserts another Lu source before type checking.
+`include <name>` or `include "name"` inserts another Lu source before type checking.
 
 1. Resolution order: the including file's directory, process CWD,
    `./include`, `../include`, `<dir of luc>/include`,
@@ -320,8 +319,8 @@ Names below are available to Lu programs without a declaration.
 | `Memcpy` | `Memcpy(dst, src, n)` | copy `n` bytes | both |
 | `Del` | `Del p` | free | both |
 | `syscall` | `syscall(nr, …)`, result `int64` | Linux syscall with at most 6 arguments | native; C backend through libc |
-| `Uios` | via `incl <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line`, `read_int_raw` | both |
-| tensor functions | via `incl <tensor.h>` | `tensor_*`, `Tensor` | C only |
+| `Uios` | via `include <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line`, `read_int_raw` | both |
+| tensor functions | via `include <tensor.h>` | `tensor_*`, `Tensor` | C only |
 
 `str` has no concatenation operator in Lu: `a + b` on `str` is a type error.
 Build text with `Uios` or byte buffers (`str[0]` is a NUL byte).
@@ -348,7 +347,7 @@ implemented (U-07). Stable messages are catalogued in `docs/meta/errors.md`.
 | Capability | Native (`-n`) | C (`-c`) | Class |
 |---|---|---|---|
 | `byte`, `int`, `int64`, `bool`, `str`, `ptr/T`, arrays | yes | yes | core |
-| structs, methods, `pack`, `match`, `incl` | yes | yes | core |
+| structs, methods, `pack`, `match`, `include` | yes | yes | core |
 | raw `syscall` | yes | yes (through libc) | core |
 | `Uios` | yes | yes | core |
 | `tensor.h`, `Tensor` | **no** - `luc` refuses with the C-backend recipe | yes | tensor |
@@ -403,7 +402,7 @@ The CLI banner is `Lu Compiler`; no product release number is exposed.
 | U-02 | String interpolation is absent. |
 | U-03 | `auto` type inference is absent. |
 | U-04 | `Vector` and general C FFI are absent. |
-| U-06 | With `incl <Uios>`, `in.read_int_raw(&x)` performs one read of up to four bytes into an `int`. It returns true if any bytes were read. Use `in >> x` for text. |
+| U-06 | With `include <Uios>`, `in.read_int_raw(&x)` performs one read of up to four bytes into an `int`. It returns true if any bytes were read. Use `in >> x` for text. |
 | U-07 | Diagnostics have file/line/message, without column or structured hints. |
 | U-08 | Deep native recursion can exhaust the stack without a diagnostic. |
 | U-09 | Overflow, division by zero and expression evaluation order remain unspecified. |

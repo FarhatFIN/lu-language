@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 // Logical operators: `&&` and `||` produce a bool, short-circuit, and must
 // agree between the native and the C backend.  This is a regression test
@@ -7,12 +7,12 @@ incl <Uios>
 
 fn yes(hits: ptr/int) bool {
     set hits[0] = hits[0] + 1
-    ret true
+    return true
 }
 
 fn no(hits: ptr/int) bool {
     set hits[0] = hits[0] + 1
-    ret false
+    return false
 }
 
 fn main() int {
@@ -44,5 +44,5 @@ fn main() int {
     if c == 32 || c == 9 || c == 10 || c == 13 {
         out << "whitespace" << endl
     }
-    ret 0
+    return 0
 }

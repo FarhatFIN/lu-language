@@ -61,7 +61,7 @@
     "includes": {
       "patterns": [
         {
-          "match": "\\b(incl)\\s+(<)([^>\\n]+)(>)",
+          "match": "\\b(include)\\s+(<)([^>\\n]+)(>)",
           "captures": {
             "1": { "name": "keyword.control.import.lu" },
             "2": { "name": "punctuation.definition.string.begin.lu" },
@@ -70,7 +70,7 @@
           }
         },
         {
-          "match": "\\b(incl)\\b",
+          "match": "\\b(include)\\b",
           "captures": {
             "1": { "name": "keyword.control.import.lu" }
           }
@@ -148,7 +148,7 @@
       "patterns": [
         {
           "name": "keyword.control.lu",
-          "match": "\\b(?:if|else|while|loop|for|in|match|case|ret|break|continue)\\b"
+          "match": "\\b(?:if|else|while|loop|for|in|match|case|return|break|continue)\\b"
         },
         {
           "name": "storage.modifier.lu",

@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var Day: int = 0
@@ -9,5 +9,5 @@ fn main() int {
     } else {
         out << "Ok" << endl
     }
-    ret 0
+    return 0
 }

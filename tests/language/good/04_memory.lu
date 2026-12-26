@@ -6,5 +6,5 @@ fn main() int {
     Memcpy(q, p, 64)
     Del p                         // и p больше нельзя использовать
     Del q
-    ret 0
+    return 0
 }

@@ -2,5 +2,5 @@
 fn main() int {
     vid b: byte = 200
     vid i: int = b
-    ret 0
+    return 0
 }

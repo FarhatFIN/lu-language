@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 // Signed division and modulo for the native backend. The backend turns
 // constant divisors into multiply-high sequences, so the edge cases
@@ -42,5 +42,5 @@ fn main() int {
     out << a6 / d << " " << a6 % d << " " << a7 / d << " " << a7 % d << endl
     out << a8 / e << " " << a8 % e << " " << a9 / e << " " << a9 % e << endl
 
-    ret 0
+    return 0
 }

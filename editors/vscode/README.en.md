@@ -6,7 +6,7 @@ Syntax highlighting, diagnostics, and build commands for Lu.
 
 ## Features
 
-- highlighting for Lu types, functions, `incl`, `pack`, streams, and built-ins;
+- highlighting for Lu types, functions, `include`, `pack`, streams, and built-ins;
 - comments, bracket pairs, indentation, and snippets;
 - debounced diagnostics for unsaved text through the real `luc` compiler;
 - editor squiggles and Problems entries;

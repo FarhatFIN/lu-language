@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     vid numbers: int[3] = [2, 4, 6]
@@ -7,5 +7,5 @@ fn main() int {
     var query: str = "beta"
     out << (query in words) << " " << ("other" in words) << endl
     out << (2 in [1, 2, 3]) << " " << (9 in [1, 2, 3]) << endl
-    ret 0
+    return 0
 }

@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 // Loops for the native backend: for-each, nested loops, break and continue.
 // `continue` must still advance the counter in `loop N` and `for x in arr`.
@@ -75,5 +75,5 @@ fn main() int {
     }
     out << m << endl
 
-    ret 0
+    return 0
 }

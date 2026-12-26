@@ -1,12 +1,12 @@
-incl <Uios>
+include <Uios>
 
 fn label(n: int) str {
     match n {
         case 1 {
-            ret "one"
+            return "one"
         }
         else {
-            ret "other"
+            return "other"
         }
     }
 }
@@ -14,10 +14,10 @@ fn label(n: int) str {
 fn same(a: str, b: str) bool {
     match a {
         case b {
-            ret true
+            return true
         }
         else {
-            ret false
+            return false
         }
     }
 }
@@ -41,5 +41,5 @@ fn main() int {
             out << "yes" << endl
         }
     }
-    ret 0
+    return 0
 }

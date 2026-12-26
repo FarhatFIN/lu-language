@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 // Raw syscalls and process exit: the native backend has no libc, so these go
 // straight to the kernel; the C backend lowers them to libc equivalents.
@@ -19,5 +19,5 @@ fn main() int {
 
     // The exit status is what the caller observes, so the test harness
     // compares it between the two backends.
-    ret 7
+    return 7
 }

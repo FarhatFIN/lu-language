@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     vid path: string = "src/main.lu"
@@ -7,5 +7,5 @@ fn main() int {
         out << "Extension starts at byte " << str_find(path, ".lu") << endl
     }
     out << "Occurrences of Lu: " << str_count("Lu and Lu", "Lu") << endl
-    ret 0
+    return 0
 }

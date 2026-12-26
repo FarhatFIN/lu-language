@@ -3,8 +3,8 @@ fn main() int {
     vid s: str = "a"
     match s {
         case "a" {
-            ret 1
+            return 1
         }
     }
-    ret 0
+    return 0
 }

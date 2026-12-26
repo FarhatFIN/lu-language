@@ -1,9 +1,9 @@
-incl <Uios>
+include <Uios>
 
 vid MAX: int = 10
 
 fn add(a: int, b: int) int {
-    ret a + b
+    return a + b
 }
 
 fn main() int {
@@ -23,5 +23,5 @@ fn main() int {
         set x = x - 1
     }
     out << x << endl
-    ret 0
+    return 0
 }

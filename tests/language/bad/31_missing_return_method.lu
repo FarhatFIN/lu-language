@@ -1,11 +1,11 @@
-incl <Uios>
+include <Uios>
 
 struct Box {
     pub v: int
 
     fn positive(self) bool {
         if self.v > 0 {
-            ret true
+            return true
         }
     }
 }
@@ -13,5 +13,5 @@ struct Box {
 fn main() int {
     var b: Box
     out << b.positive() << endl
-    ret 0
+    return 0
 }

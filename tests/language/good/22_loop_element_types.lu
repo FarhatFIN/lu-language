@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     vid words: str[2] = ["alpha", "beta"]
@@ -16,5 +16,5 @@ fn main() int {
     for a in wide {
         out << a + int64(1) << endl
     }
-    ret 0
+    return 0
 }

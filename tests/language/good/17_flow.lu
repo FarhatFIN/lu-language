@@ -1,20 +1,20 @@
-incl <Uios>
+include <Uios>
 
 struct Counter {
     n: int
 
     fn bump(self, d: int) int {
         set self.n = self.n + d
-        ret self.n
+        return self.n
     }
 
     fn sign(self) int {
         if self.n > 0 {
-            ret 1
+            return 1
         } else if self.n < 0 {
-            ret -1
+            return -1
         } else {
-            ret 0
+            return 0
         }
     }
 }
@@ -22,13 +22,13 @@ struct Counter {
 fn classify(x: int) str {
     match x {
         case 0 {
-            ret "zero"
+            return "zero"
         }
         case 1 {
-            ret "one"
+            return "one"
         }
         else {
-            ret "many"
+            return "many"
         }
     }
 }
@@ -47,5 +47,5 @@ fn main() int {
     out << classify(1) << endl
     out << classify(7) << endl
     note(3)
-    ret 0
+    return 0
 }

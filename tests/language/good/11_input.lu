@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var n: int = 0
@@ -7,5 +7,5 @@ fn main() int {
     } else {
         out << "конец ввода" << endl
     }
-    ret 0
+    return 0
 }

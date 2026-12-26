@@ -1,9 +1,9 @@
 
-// Include path that exists nowhere on the search list: `incl` is a real
+// Include path that exists nowhere on the search list: `include` is a real
 // file inclusion, so this has to fail at compile time.
 
-incl <no/such/library>
+include <no/such/library>
 
 fn main() int {
-    ret 0
+    return 0
 }

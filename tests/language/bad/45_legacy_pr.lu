@@ -1,6 +1,6 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     Pr(42)
-    ret 0
+    return 0
 }

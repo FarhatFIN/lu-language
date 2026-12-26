@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 struct Point {
     pub x: int
@@ -11,9 +11,9 @@ vid BLUE: int = 2
 
 fn max(a: int, b: int) int {
     if a > b {
-        ret a
+        return a
     }
-    ret b
+    return b
 }
 
 fn main() int {
@@ -42,5 +42,5 @@ fn main() int {
     Del p
 
     out << "done" << endl
-    ret 0
+    return 0
 }

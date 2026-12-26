@@ -4,10 +4,10 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 cat > "$work/source file.lu" <<'LU'
-incl <Uios>
+include <Uios>
 fn main() int {
     out << 42 << endl
-    ret 7
+    return 7
 }
 LU
 reject() {
@@ -72,18 +72,18 @@ reject 'Usage:' ./luc
 reject "$work/missing.lu" ./luc "$work/missing.lu"
 reject "$work/missing/out.c" ./luc -c "$work/source file.lu" -o "$work/missing/out.c"
 # The retired source marker and return arrow are rejected on both backends.
-printf 'Lu\nfn main() int { ret 0 }\n' > "$work/retired.lu"
+printf 'Lu\nfn main() int { return 0 }\n' > "$work/retired.lu"
 for backend in -n -c; do
     reject "source header 'Lu' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
     test ! -e "$work/rejected"
 done
-printf 'fn main() -> int { ret 0 }\n' > "$work/retired.lu"
+printf 'fn main() -> int { return 0 }\n' > "$work/retired.lu"
 for backend in -n -c; do
     reject "return type syntax '->' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
     test ! -e "$work/rejected"
 done
 for header in 'Lu/Strict' 'Lu/Language'; do
-    printf '%s\nfn main() int { ret 0 }\n' "$header" > "$work/retired.lu"
+    printf '%s\nfn main() int { return 0 }\n' "$header" > "$work/retired.lu"
     for backend in -n -c; do
         reject "source header 'Lu' was removed" ./luc "$backend" "$work/retired.lu" -o "$work/rejected"
         test ! -e "$work/rejected"
@@ -93,7 +93,7 @@ if test -c /dev/full; then
     reject 'failed to write output' ./luc -c "$work/source file.lu" -o /dev/full
 fi
 cat > "$work/tensor.lu" <<'LU'
-incl <tensor.h>
+include <tensor.h>
 fn main() int {
     var a: Tensor = tensor_full(2, 2, 3)
     var e: Tensor = tensor_eye(2)
@@ -103,7 +103,7 @@ fn main() int {
     tensor_free(s)
     tensor_free(e)
     tensor_free(a)
-    ret n
+    return n
 }
 LU
 ./luc -c "$work/tensor.lu" -o "$work/tensor.c" 2> "$work/stderr"
@@ -119,8 +119,11 @@ test ! -e "$work/rejected"
 # Tensor API diagnostics remain checked at the public front-end boundary.
 sed 's/tensor_full(2, 2, 3)/tensor_full(2, 2)/' "$work/tensor.lu" > "$work/arity.lu"
 reject "'tensor_full' expects 3 argument(s), got 2" ./luc -c "$work/arity.lu" -o "$work/rejected"
-sed '/incl <tensor.h>/d' "$work/tensor.lu" > "$work/no-header.lu"
+sed '/include <tensor.h>/d' "$work/tensor.lu" > "$work/no-header.lu"
 reject "type 'Tensor' needs" ./luc -c "$work/no-header.lu" -o "$work/rejected"
+./luc -t "$work/source file.lu" > "$work/keywords"
+grep -E "INCLUDE +'include'" "$work/keywords" >/dev/null
+grep -E "RETURN +'return'" "$work/keywords" >/dev/null
 # The token dump describes the source before include expansion and lowering.
 printf '/* one\n two */ in >> n\nout << 0x2a << 0b10_01 << 1_000 << endl\n0..9\nptr/byte 8 / 2\n' > "$work/lex.lu"
 ./luc -t "$work/lex.lu" > "$work/tokens"
@@ -134,14 +137,14 @@ for number in 42 9 1000; do
     grep -E "INT +'$number'" "$work/tokens" >/dev/null
 done
 for literal in 0x 0b102 1__2 1_ 18446744073709551616; do
-    printf 'fn main() int { ret %s }\n' "$literal" > "$work/invalid.lu"
+    printf 'fn main() int { return %s }\n' "$literal" > "$work/invalid.lu"
     reject 'integer literal' ./luc "$work/invalid.lu" -o "$work/rejected"
 done
 printf '/* open' > "$work/invalid.lu"
 reject 'unterminated block comment' ./luc "$work/invalid.lu" -o "$work/rejected"
 printf '%s' '"unfinished\' > "$work/invalid.lu"
 reject 'unterminated string' ./luc "$work/invalid.lu" -o "$work/rejected"
-awk 'BEGIN { printf "incl <Uios>\nfn main() int { out << \""; for(i=0;i<5000;i++) printf "a"; print "\" << endl ret 0 }" }' > "$work/long.lu"
+awk 'BEGIN { printf "include <Uios>\nfn main() int { out << \""; for(i=0;i<5000;i++) printf "a"; print "\" << endl return 0 }" }' > "$work/long.lu"
 ./luc "$work/long.lu" make > "$work/long.out" 2> "$work/stderr"
 test "$(wc -c < "$work/long.out")" -eq 5001
 printf '[LU CLI TEST] all checks passed\n'

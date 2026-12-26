@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 // Comments may precede the first declaration.
  
 
@@ -12,5 +12,5 @@ fn main() int {
     out << hex << " " << binary << " " << separated << endl // trailing comment
     out << 84 / 2 << endl
     out << «Привет, Lu!» << endl
-    ret 0
+    return 0
 }

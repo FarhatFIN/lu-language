@@ -1,2 +1,2 @@
-incl <string>
-fn main() int { ret str_len(123) }
+include <string>
+fn main() int { return str_len(123) }

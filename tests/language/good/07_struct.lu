@@ -1,6 +1,6 @@
-incl <Uios>
+include <Uios>
 
-incl <std/io>
+include <std/io>
 
 struct Hero {
     pub name: str
@@ -13,5 +13,5 @@ fn main() int {
     set h.name = "Lu"
     set h.hp = 7
     out << h.name << " " << h.hp << endl
-    ret 0
+    return 0
 }

@@ -74,7 +74,6 @@ typedef enum {
 
     /* Source-only tokens. The parser consumes the lowered dialect. */
     TOK_ERROR,
-    TOK_INCL,
     TOK_VID,
     TOK_VAR,
     TOK_PUB,
@@ -83,7 +82,7 @@ typedef enum {
     TOK_FOR,
     TOK_MATCH,
     TOK_PACK,
-    TOK_RET,
+    TOK_RETURN,
     TOK_BREAK,
     TOK_CONTINUE,
     TOK_IN,

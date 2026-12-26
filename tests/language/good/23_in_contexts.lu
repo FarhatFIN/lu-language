@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var values: int[3] = [2, 4, 6]
@@ -16,5 +16,5 @@ fn main() int {
         set total = total + item
     }
     out << total << endl
-    ret 0
+    return 0
 }

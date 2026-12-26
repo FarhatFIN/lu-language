@@ -1,10 +1,10 @@
-incl <Uios>
+include <Uios>
 
-incl <std/io>
-incl <mylib/ui>
+include <std/io>
+include <mylib/ui>
 
 fn main() int {
     out << mylib_banner() << endl
     out << mylib_twice(21) << endl
-    ret 0
+    return 0
 }

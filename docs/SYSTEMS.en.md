@@ -26,7 +26,7 @@ entries.
 ```lu
 fn write_stdout(data: ptr/byte, count: int) bool {
     var written: int64 = syscall(1, 1, data, count)
-    ret written == int64(count)
+    return written == int64(count)
 }
 
 fn main() int {
@@ -36,9 +36,9 @@ fn main() int {
     set message[2] = byte(10)
 
     if !write_stdout(&message[0], 3) {
-        ret 1
+        return 1
     }
-    ret 0
+    return 0
 }
 ```
 

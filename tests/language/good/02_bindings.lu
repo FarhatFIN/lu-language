@@ -4,5 +4,5 @@ fn main() int {
     var  y: int = 0      // изменяемая
     var  z: int = 0
     set  z = z + 1       // единственный способ изменить
-    ret z
+    return z
 }

@@ -1,5 +1,5 @@
 Lu
 
 fn main() int {
-    ret 0
+    return 0
 }

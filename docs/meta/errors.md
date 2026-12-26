@@ -10,7 +10,7 @@ must update the fixture and this catalogue together.
 | `13_semicolon.lu` | `unexpected character ';'` |
 | `14_bare_assign.lu` | `undeclared name 'x'` |
 | `15_pack_field.lu` | `expected ':' before '..'` |
-| `16_missing_brace.lu` | `expected '{' before 'ret'` |
+| `16_missing_brace.lu` | `expected '{' before 'return'` |
 | `17_vid_immutable.lu` | `cannot assign to immutable 'x'` |
 | `18_shadowing.lu` | `redeclaration of 'x' (shadowing is forbidden)` |
 | `19_missing_type.lu` | `missing type for 'x'` |
@@ -18,7 +18,8 @@ must update the fixture and this catalogue together.
 | `21_included_file_error.lu` | `broken_include.lu:6: error: redeclaration` |
 | `22_match_needs_else.lu` | `match on str needs an else branch` |
 | `23_too_many_params.lu` | `too many parameters (max 6)` |
-| `24_return_keyword.lu` | `unexpected token 'return'` |
+| `24_legacy_ret.lu` | `unexpected token 'ret'` |
+| `51_legacy_incl.lu` | `unexpected token 'incl' at top level` |
 | `25_null.lu` | `undeclared name 'null'` |
 | `26_format_string.lu` | `format strings are forbidden` |
 | `27_use_after_del.lu` | `use of 'p' after Del` |

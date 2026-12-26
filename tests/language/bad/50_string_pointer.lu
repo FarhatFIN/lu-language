@@ -1,5 +1,5 @@
 fn main() int {
     var n: int = 42
     vid text: string = &n
-    ret 0
+    return 0
 }

@@ -1,8 +1,8 @@
-incl <Uios>
+include <Uios>
 
 fn fib(n: int) int {
     if n <= 1 {
-        ret n
+        return n
     }
 
     var a: int = 0
@@ -16,7 +16,7 @@ fn fib(n: int) int {
         set i = i + 1
     }
 
-    ret b
+    return b
 }
 
 fn main() int {
@@ -33,5 +33,5 @@ fn main() int {
         set countdown = countdown - 1
     }
     out << "done" << endl
-    ret 0
+    return 0
 }

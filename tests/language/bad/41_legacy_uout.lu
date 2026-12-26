@@ -1,6 +1,6 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     Uout << "old"
-    ret 0
+    return 0
 }

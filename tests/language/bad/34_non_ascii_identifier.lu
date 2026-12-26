@@ -1,5 +1,5 @@
 
 fn main() int {
     var счёт: int = 0
-    ret 0
+    return 0
 }

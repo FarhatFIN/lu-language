@@ -9,15 +9,15 @@ Lu is a compiled systems language with explicit static types. Its C compiler,
 It can also emit C11.
 
 ```lu
-incl <Uios>
+include <Uios>
 
 fn main() int {
     out << "Hello, Lu!" << endl
-    ret 0
+    return 0
 }
 ```
 
-A source file starts with `incl` or a declaration. It has no `Lu` header.
+A source file starts with `include` or a declaration. It has no `Lu` header.
 
 ## Quick start
 
@@ -49,14 +49,14 @@ gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 ## Language basics
 
 ```lu
-incl <Uios>
+include <Uios>
 
 struct Counter {
     value: int
 
     fn add(self, step: int) int {
         set self.value = self.value + step
-        ret self.value
+        return self.value
     }
 }
 
@@ -66,17 +66,17 @@ fn main() int {
     for i in 0..limit {
         out << counter.add(i) << endl
     }
-    ret 0
+    return 0
 }
 ```
 
 - `vid` declares an immutable binding, `var` a mutable one, and `set` assigns.
 - Types are required: `byte`, `int`, `int64`, `bool`, `str`, `ptr/T`, `T[N]`.
-- Functions use `fn` and return with `ret`.
+- Declare functions with `fn` and return values with `return`.
 - Control flow includes `if`, `while`, `loop`, `for`, and `match`.
 - Structures have fields and methods with an explicit `self` parameter.
 - `pack` defines bit fields. `Alloc`, `Memcpy`, `Memset`, and `Del` manage memory.
-- `incl` loads Lu libraries once and resolves nested includes.
+- `include` loads Lu libraries once and resolves nested includes.
 
 Lu has no implicit numeric conversions, name shadowing, or mutable global
 variables. Conditions must have type `bool`. Semicolons are not used.
@@ -98,14 +98,14 @@ and safety limits.
 ## Streams
 
 ```lu
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var number: int = 0
     out << "Number: "
     in >> number
     out << "Received: " << number << endl
-    ret 0
+    return 0
 }
 ```
 
@@ -119,7 +119,7 @@ expression such as `x in values`, `in` is the membership operator.
 |---|---|---|
 | Core types, structures, methods, arrays, `pack` | Yes | Yes |
 | `Uios`, Linux system calls | Yes | Yes |
-| `Tensor` through `incl <tensor.h>` | No | Yes |
+| `Tensor` through `include <tensor.h>` | No | Yes |
 
 Tensor programs require `-Iinclude -lm` when compiling the generated C.
 General C headers, X11, `float`, `auto`, `Vector`, interpolated strings, and
@@ -153,7 +153,7 @@ include resolution. Generated C11 is compiled with
 
 ```text
 src/main.c       CLI and program execution
-src/frontend.c   public syntax, type checks, and incl
+src/frontend.c   public syntax, type checks, and include
 src/lexer.c      internal representation lexer
 src/parser.c     shared AST construction
 src/semantic.c   additional C backend analysis

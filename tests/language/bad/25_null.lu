@@ -1,5 +1,5 @@
 
 fn main() int {
     var p: ptr/byte = null
-    ret 0
+    return 0
 }

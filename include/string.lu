@@ -4,60 +4,60 @@ fn str_len(s: string) int {
     while s[i] != 0 {
         set i = i + 1
     }
-    ret i
+    return i
 }
 
 fn str_is_empty(s: string) bool {
-    ret s[0] == 0
+    return s[0] == 0
 }
 
 fn __str_matches_at(s: string, part: string, offset: int) bool {
     var i: int = 0
     while part[i] != 0 {
         if s[offset + i] != part[i] {
-            ret false
+            return false
         }
         set i = i + 1
     }
-    ret true
+    return true
 }
 
 fn str_starts_with(s: string, prefix: string) bool {
-    ret __str_matches_at(s, prefix, 0)
+    return __str_matches_at(s, prefix, 0)
 }
 
 fn str_ends_with(s: string, suffix: string) bool {
     vid offset: int = str_len(s) - str_len(suffix)
     if offset < 0 {
-        ret false
+        return false
     }
-    ret __str_matches_at(s, suffix, offset)
+    return __str_matches_at(s, suffix, offset)
 }
 
 // An empty needle matches at zero. A missing needle returns -1.
 fn str_find(s: string, needle: string) int {
     if str_is_empty(needle) {
-        ret 0
+        return 0
     }
     var i: int = 0
     while s[i] != 0 {
         if __str_matches_at(s, needle, i) {
-            ret i
+            return i
         }
         set i = i + 1
     }
-    ret -1
+    return -1
 }
 
 fn str_contains(s: string, needle: string) bool {
-    ret str_find(s, needle) >= 0
+    return str_find(s, needle) >= 0
 }
 
 // Count non-overlapping occurrences. An empty needle has count zero.
 fn str_count(s: string, needle: string) int {
     vid width: int = str_len(needle)
     if width == 0 {
-        ret 0
+        return 0
     }
     var i: int = 0
     var total: int = 0
@@ -69,5 +69,5 @@ fn str_count(s: string, needle: string) int {
             set i = i + 1
         }
     }
-    ret total
+    return total
 }

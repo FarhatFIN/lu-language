@@ -4,5 +4,5 @@ fn main() int {
     if x == 1 {
         vid x: int = 2
     }
-    ret 0
+    return 0
 }

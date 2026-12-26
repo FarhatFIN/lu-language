@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 struct Point {
     pub x: int
@@ -52,5 +52,5 @@ fn main() int {
     out.put_chars(&b.data[0])
     out << endl
     out << b.n << endl
-    ret 0
+    return 0
 }

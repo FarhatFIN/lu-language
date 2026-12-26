@@ -1,16 +1,16 @@
 
-incl <Uios>
+include <Uios>
 
 fn fib(n: int64) int64 {
     if n <= 1 {
-        ret n
+        return n
     }
-    ret fib(n - 2) + fib(n - 1)
+    return fib(n - 2) + fib(n - 1)
 }
 
 fn main() int {
     var n: int64 = 0
     in >> n
     out << fib(n) << endl
-    ret 0
+    return 0
 }

@@ -1,17 +1,17 @@
-incl <Uios>
+include <Uios>
 
-incl <std/io>
+include <std/io>
 
 struct Hero {
     pub hp: int
 
     fn alive(self) bool {
-        ret self.hp > 0
+        return self.hp > 0
     }
 
     fn hit(self, dmg: int) int {
         set self.hp = self.hp - dmg
-        ret self.hp
+        return self.hp
     }
 }
 
@@ -22,5 +22,5 @@ fn main() int {
         out << "alive" << endl
     }
     out << h.hit(20) << endl
-    ret 0
+    return 0
 }

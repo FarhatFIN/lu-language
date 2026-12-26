@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 // Core language coverage for the native backend: functions, recursion,
 // globals, conditionals and the three loop forms.
@@ -6,14 +6,14 @@ incl <Uios>
 vid counter: int = 10
 
 fn square(n: int) int {
-    ret n * n
+    return n * n
 }
 
 fn fib(n: int) int {
     if n < 2 {
-        ret n
+        return n
     }
-    ret fib(n - 1) + fib(n - 2)
+    return fib(n - 1) + fib(n - 2)
 }
 
 fn main() int {
@@ -47,5 +47,5 @@ fn main() int {
     out << n << endl
 
     out << "line one" << endl
-    ret 0
+    return 0
 }

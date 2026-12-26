@@ -630,7 +630,7 @@ static Type *parse_type_atom(Frontend *v)
     if (v->tensor_lib && !strcmp(t->text, "float"))
         return mk_type(TY_NAMED, "float", NULL, 0);
     if (!strcmp(t->text, "Tensor")) {
-        verr(v, t->line, "type 'Tensor' needs `incl <tensor.h>`");
+        verr(v, t->line, "type 'Tensor' needs `include <tensor.h>`");
         return &ty_int;
     }
     if (find_struct(v, t->text) || find_pack(v, t->text))
@@ -876,7 +876,7 @@ static Type *primary(Frontend *v, Buf *b)
             const LibraryFunction *fn = v->tensor_lib ? tensor_function(s) : NULL;
             int n = 0;
             if (!v->tensor_lib) {
-                verr(v, tk->line, "'%s' needs `incl <tensor.h>`", s);
+                verr(v, tk->line, "'%s' needs `include <tensor.h>`", s);
                 return &ty_int;
             }
             if (!fn) {
@@ -1445,7 +1445,7 @@ static void parse_while(Frontend *v);
 static void parse_loop(Frontend *v);
 static void parse_for(Frontend *v);
 static bool parse_match(Frontend *v);
-static bool parse_ret(Frontend *v);
+static bool parse_return(Frontend *v);
 static void parse_del(Frontend *v);
 static void parse_memset(Frontend *v);
 static void parse_memcpy(Frontend *v);
@@ -1465,7 +1465,7 @@ static bool stmt(Frontend *v)
         if (!strcmp(s, "loop"))    { parse_loop(v);   return false; }
         if (!strcmp(s, "for"))     { parse_for(v);    return false; }
         if (!strcmp(s, "match"))   { return parse_match(v); }
-        if (!strcmp(s, "ret"))     { return parse_ret(v); }
+        if (!strcmp(s, "return"))  { return parse_return(v); }
         if (!strcmp(s, "Del"))     { parse_del(v);    return false; }
         if (!strcmp(s, "Memset"))  { parse_memset(v); return false; }
         if (!strcmp(s, "Memcpy"))  { parse_memcpy(v); return false; }
@@ -2130,7 +2130,7 @@ static bool parse_match(Frontend *v)
     }
 }
 
-static bool parse_ret(Frontend *v)
+static bool parse_return(Frontend *v)
 {
     int line = cur(v)->line;
     Buf b;
@@ -2866,7 +2866,7 @@ static void parse_program(Frontend *v)
                  "source header 'Lu' was removed; start with a declaration or include");
             return;
         }
-        if (at_id(v, "incl"))        { parse_include(v); continue; }
+        if (at_id(v, "include"))     { parse_include(v); continue; }
         if (at_id(v, "vid"))         { parse_global(v);  continue; }
         if (at_id(v, "var")) {
             verr(v, cur(v)->line, "global state must be declared immutable with 'vid'");

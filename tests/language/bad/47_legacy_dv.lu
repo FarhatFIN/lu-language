@@ -1,9 +1,9 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var n: int = 0
     if dv(&n) {
-        ret 1
+        return 1
     }
-    ret 0
+    return 0
 }

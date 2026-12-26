@@ -1,8 +1,8 @@
 
 fn f() int {
-    ret
+    return
 }
 
 fn main() int {
-    ret f()
+    return f()
 }

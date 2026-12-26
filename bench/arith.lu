@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     var acc: int64 = 0
@@ -8,5 +8,5 @@ fn main() int {
         set i = i + 1
     }
     out << acc << endl
-    ret 0
+    return 0
 }

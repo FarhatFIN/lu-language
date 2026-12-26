@@ -1,12 +1,12 @@
-incl <Uios>
+include <Uios>
 
 fn pick(c: bool) int {
     if c {
-        ret 1
+        return 1
     }
 }
 
 fn main() int {
     out << pick(true) << endl
-    ret 0
+    return 0
 }

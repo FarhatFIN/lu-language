@@ -1,6 +1,6 @@
 fn write_stdout(data: ptr/byte, count: int) bool {
     var written: int64 = syscall(1, 1, data, count)
-    ret written == int64(count)
+    return written == int64(count)
 }
 
 fn main() int {
@@ -17,7 +17,7 @@ fn main() int {
     set message[9] = byte(10)
 
     if !write_stdout(&message[0], 10) {
-        ret 1
+        return 1
     }
 
     var scratch: ptr/byte = Alloc(3)
@@ -28,9 +28,9 @@ fn main() int {
 
     if !write_stdout(scratch, 3) {
         Del scratch
-        ret 1
+        return 1
     }
 
     Del scratch
-    ret 0
+    return 0
 }

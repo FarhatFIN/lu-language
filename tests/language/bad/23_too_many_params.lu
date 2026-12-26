@@ -1,8 +1,8 @@
 
 fn seven(a: int, b: int, c: int, d: int, e: int, f: int, g: int) int {
-    ret a
+    return a
 }
 
 fn main() int {
-    ret 0
+    return 0
 }

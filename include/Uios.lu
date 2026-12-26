@@ -1,17 +1,17 @@
-incl <string>
+include <string>
 
 fn __uios_write(fd: int, p: ptr/byte, n: int) int {
-    ret syscall(1, fd, p, n)
+    return syscall(1, fd, p, n)
 }
 
 fn __uios_puts(fd: int, s: str) int {
-    ret syscall(1, fd, s, str_len(s))
+    return syscall(1, fd, s, str_len(s))
 }
 
 fn __uios_putc(fd: int, c: byte) int {
     var b: byte[1]
     set b[0] = c
-    ret syscall(1, fd, &b[0], 1)
+    return syscall(1, fd, &b[0], 1)
 }
 
 
@@ -38,16 +38,16 @@ fn __uios_puti(fd: int, v: int64) int {
         set i = i - 1
         set buf[i] = byte(45)
     }
-    ret syscall(1, fd, &buf[i], 24 - i)
+    return syscall(1, fd, &buf[i], 24 - i)
 }
 
 fn __uios_readc(fd: int) int {
     var b: byte[1]
     var r: int = syscall(0, fd, &b[0], 1)
     if r <= 0 {
-        ret -1
+        return -1
     }
-    ret int(b[0])
+    return int(b[0])
 }
 
 
@@ -71,9 +71,9 @@ fn __uios_geti(fd: int) int64 {
         set c = __uios_readc(fd)
     }
     if neg {
-        ret 0 - n
+        return 0 - n
     }
-    ret n
+    return n
 }
 
 fn __uios_getline(fd: int, p: ptr/byte, cap: int) int {
@@ -100,7 +100,7 @@ fn __uios_getline(fd: int, p: ptr/byte, cap: int) int {
     if cap > 0 {
         set p[n] = byte(0)
     }
-    ret n
+    return n
 }
 
 
@@ -110,22 +110,22 @@ struct out_t {
 
     fn put_str(self, s: str) ptr/out_t {
         __uios_puts(1, s)
-        ret self
+        return self
     }
 
     fn put_int(self, v: int) ptr/out_t {
         __uios_puti(1, int64(v))
-        ret self
+        return self
     }
 
     fn put_i64(self, v: int64) ptr/out_t {
         __uios_puti(1, v)
-        ret self
+        return self
     }
 
     fn put_byte(self, v: byte) ptr/out_t {
         __uios_putc(1, v)
-        ret self
+        return self
     }
 
     fn put_bool(self, v: bool) ptr/out_t {
@@ -134,18 +134,18 @@ struct out_t {
         } else {
             __uios_puts(1, "false")
         }
-        ret self
+        return self
     }
 
     fn put_ptr(self, p: ptr/byte) ptr/out_t {
         __uios_puts(1, "0x")
         __uios_puti(1, int64(p))
-        ret self
+        return self
     }
 
     fn put_bytes(self, p: ptr/byte, n: int) ptr/out_t {
         __uios_write(1, p, n)
-        ret self
+        return self
     }
 
 
@@ -155,11 +155,11 @@ struct out_t {
             set i = i + 1
         }
         __uios_write(1, p, i)
-        ret self
+        return self
     }
 
     fn flush(self) ptr/out_t {
-        ret self
+        return self
     }
 }
 
@@ -168,22 +168,22 @@ struct err_t {
 
     fn put_str(self, s: str) ptr/err_t {
         __uios_puts(2, s)
-        ret self
+        return self
     }
 
     fn put_int(self, v: int) ptr/err_t {
         __uios_puti(2, int64(v))
-        ret self
+        return self
     }
 
     fn put_i64(self, v: int64) ptr/err_t {
         __uios_puti(2, v)
-        ret self
+        return self
     }
 
     fn put_byte(self, v: byte) ptr/err_t {
         __uios_putc(2, v)
-        ret self
+        return self
     }
 
     fn put_bool(self, v: bool) ptr/err_t {
@@ -192,18 +192,18 @@ struct err_t {
         } else {
             __uios_puts(2, "false")
         }
-        ret self
+        return self
     }
 
     fn put_ptr(self, p: ptr/byte) ptr/err_t {
         __uios_puts(2, "0x")
         __uios_puti(2, int64(p))
-        ret self
+        return self
     }
 
     fn put_bytes(self, p: ptr/byte, n: int) ptr/err_t {
         __uios_write(2, p, n)
-        ret self
+        return self
     }
 
     fn put_chars(self, p: ptr/byte) ptr/err_t {
@@ -212,11 +212,11 @@ struct err_t {
             set i = i + 1
         }
         __uios_write(2, p, i)
-        ret self
+        return self
     }
 
     fn flush(self) ptr/err_t {
-        ret self
+        return self
     }
 }
 
@@ -226,17 +226,17 @@ struct in_t {
 
     // A single raw read preserves the byte count semantics of syscall.
     fn read_int_raw(self, dst: ptr/int) bool {
-        ret syscall(0, 0, dst, 4) > 0
+        return syscall(0, 0, dst, 4) > 0
     }
 
     fn get_int(self, dst: ptr/int) ptr/in_t {
         set dst[0] = int(__uios_geti(0))
-        ret self
+        return self
     }
 
     fn get_i64(self, dst: ptr/int64) ptr/in_t {
         set dst[0] = __uios_geti(0)
-        ret self
+        return self
     }
 
     fn get_byte(self, dst: ptr/byte) ptr/in_t {
@@ -246,7 +246,7 @@ struct in_t {
         } else {
             set dst[0] = byte(c)
         }
-        ret self
+        return self
     }
 
     fn get_bool(self, dst: ptr/bool) ptr/in_t {
@@ -255,12 +255,12 @@ struct in_t {
         } else {
             set dst[0] = false
         }
-        ret self
+        return self
     }
 
 
     fn get_line(self, dst: ptr/byte, cap: int) int {
-        ret __uios_getline(0, dst, cap)
+        return __uios_getline(0, dst, cap)
     }
 }
 

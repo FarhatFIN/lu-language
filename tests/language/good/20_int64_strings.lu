@@ -1,4 +1,4 @@
-incl <Uios>
+include <Uios>
 
 fn main() int {
     vid large: int64 = int64(5000000000)
@@ -10,5 +10,5 @@ fn main() int {
     out << int(message[0]) << " " << int(message[2]) << " " << int(message[3]) << endl
     var empty: int[3]
     out << empty[0] << " " << empty[1] << " " << empty[2] << endl
-    ret 0
+    return 0
 }

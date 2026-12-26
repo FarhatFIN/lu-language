@@ -1,5 +1,5 @@
-incl <Uios>
-incl <string>
+include <Uios>
+include <string>
 
 fn main() int {
     vid s: string = "Лу Lu"
@@ -10,5 +10,5 @@ fn main() int {
     out << str_ends_with("a", "ba") << " " << str_starts_with("ab", "abc") << endl
     out << str_contains(s, "") << " " << str_ends_with("", "") << endl
     out << str_count("aaaaa", "aa") << " " << str_count(s, "") << endl
-    ret 0
+    return 0
 }
