@@ -34,7 +34,7 @@ fn print_token(src: ptr/byte, t: ptr/Token, scratch: ptr/byte) {
         }
     } else {
         if t.kind == "INT" {
-            vid decimal: string = t.number
+            vid decimal: string = string(t.number)
             out << decimal
         } else {
             if t.kind == "STR" {

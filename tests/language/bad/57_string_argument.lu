@@ -1,0 +1,2 @@
+fn size(s: string) int { return 0 }
+fn main() int { return size(1) }

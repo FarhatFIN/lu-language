@@ -202,12 +202,13 @@ Conversions are written as calls named by the target type: `int(b)`,
 `int i = b` where `b: byte` is rejected ("implicit conversion byte -> int").
 Evidence: `tests/language/bad/03_implicit_byte.lu`.
 
-`string` is an alias for `str`. When a declaration, array element or
-`set` destination has this type, integers and bytes become decimal text
-and booleans become `"true"` or `"false"`. For example, `vid s: string = 42`
-stores `"42"`. Global declarations support integer and boolean literals.
-Function arguments still require the declared type. Runtime number strings
-remain valid until process exit, so repeated conversions consume memory.
+`string` and `str` name the same type. Declarations, assignments, array
+elements, arguments and returns require string values. Use `string(42)`
+or `str(42)` for decimal text. Both conversions accept exactly one
+`int`, `int64`, `byte`, `bool` or string value. Booleans produce `"true"`
+or `"false"`. Strings pass through unchanged. Numeric and boolean casts
+do not parse strings. Runtime number strings remain valid until process
+exit, so repeated conversions consume memory.
 See `tests/language/good/28_explicit_string.lu`.
 
 `auto` is not implemented (U-03); the type annotation is always

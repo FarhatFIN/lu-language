@@ -201,11 +201,6 @@ fn compatible(dst: int, src: int) bool {
     return src == T_INT && (dst == T_I64 || dst == T_BYTE)
 }
 
-fn assignable(dst: int, src: int) bool {
-    if dst == T_STR && (numeric(src) || src == T_BOOL) { return true }
-    return compatible(dst,src)
-}
-
 fn signature(s: ptr/Analysis, id: int, owner: int) {
     var fn_node: ptr/AstNode = at(s,id)
     var pos: int = next_id(s,fn_node.first)
@@ -358,7 +353,10 @@ fn check_call(s: ptr/Analysis, id: int, expected: int) int {
         }
         return T_STR
     }
-    if cast_type >= T_INT && cast_type <= T_BOOL && count == 1 { return cast_type }
+    if cast_type >= T_INT && cast_type <= T_BOOL && count == 1 {
+        if at(s,call.last).ty == T_STR { problem(s,name,"cannot cast a string to a number or bool") }
+        return cast_type
+    }
     if named(s,name,"syscall") && count >= 1 && count <= 7 { return T_INT }
     if named(s,name,"Alloc") && count == 1 && expected < 0 {
         if !numeric(at(s,call.last).ty) { problem(s,id,"expected allocation size") }
@@ -498,7 +496,7 @@ fn check_expr(s: ptr/Analysis, id: int, expected: int) int {
         while item != 0 && !s.failed {
             vid ty: int = infer(s,item,elem)
             if elem < 0 { set elem = ty }
-            if !assignable(elem,ty) { problem(s,item,"array element type mismatch") }
+            if !compatible(elem,ty) { problem(s,item,"array element type mismatch") }
             set item = next_id(s,item)
             set count = count + 1
         }
@@ -539,8 +537,10 @@ fn check_binding(s: ptr/Analysis, id: int, global: bool) {
     vid init: int = next_id(s,type_id)
     if init != 0 {
         vid ty: int = infer(s,init,n.ty)
-        if !assignable(n.ty,ty) && begin_error(s,init) {
-            if numeric(ty) && numeric(n.ty) {
+        if !compatible(n.ty,ty) && begin_error(s,init) {
+            if n.ty == T_STR && (ty == T_INT || ty == T_I64 || ty == T_BYTE || ty == T_BOOL) {
+                err << "implicit conversion " << type_label(ty) << " -> str; write string(...)" << endl
+            } else if numeric(ty) && numeric(n.ty) {
                 err << "implicit conversion " << type_label(ty) << " -> " << type_label(n.ty)
                 err << "; write " << type_label(n.ty) << "(...)" << endl
             } else {
@@ -598,7 +598,7 @@ fn check_stmt(s: ptr/Analysis, id: int) bool {
         if dst >= ARRAY_BASE { problem(s,id,"assign individual array elements") }
         check_place(s,n.first)
         vid src: int = infer(s,n.last,dst)
-        if !assignable(dst,src) { problem(s,id,"assignment type mismatch") }
+        if !compatible(dst,src) { problem(s,id,"assignment type mismatch") }
         return false
     }
     if k == "DEL" {

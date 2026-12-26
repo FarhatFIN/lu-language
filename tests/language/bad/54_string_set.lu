@@ -1,0 +1,1 @@
+fn main() int { var s: string = "ok" set s = byte(7) return 0 }

@@ -49,9 +49,9 @@ fn c_string(s: ptr/Analysis, n: ptr/AstNode) {
     out << "\""
 }
 
-fn emit_value(s: ptr/Analysis, id: int, want: int) {
+fn emit_value_as_string(s: ptr/Analysis, id: int) {
     vid ty: int = at(s,id).ty
-    if want == T_STR && ty != T_STR {
+    if ty != T_STR {
         if ty == T_BOOL { out << "lu_bool(" }
         else { out << "lu_number(" }
         emit_expr(s,id)
@@ -74,7 +74,7 @@ fn emit_call(s: ptr/Analysis, n: ptr/AstNode) {
             set comma = true
         }
     } else {
-        if n.ty == T_STR { emit_value(s,n.last,T_STR) return }
+        if n.ty == T_STR { emit_value_as_string(s,n.last) return }
         if named(s,n.first,"Alloc") {
             out << "calloc("
             emit_expr(s,n.last)
@@ -109,7 +109,7 @@ fn emit_items(s: ptr/Analysis, n: ptr/AstNode) {
     var item: int = n.first
     if item == 0 { out << "0" }
     while item != 0 {
-        emit_value(s,item,n.ty - ARRAY_BASE)
+        emit_expr(s,item)
         set item = next_id(s,item)
         if item != 0 { out << "," }
     }
@@ -173,7 +173,7 @@ fn emit_expr(s: ptr/Analysis, id: int) {
     vid k: str = n.kind
     if k == "IDENT" { out << "v" << n.symbol return }
     if k == "INT" {
-        vid decimal: string = n.number
+        vid decimal: string = string(n.number)
         if n.number == -int64(9223372036854775807) - 1 { out << "INT64_MIN" }
         else { out << "(" << decimal << ")" }
         return
@@ -232,7 +232,7 @@ fn emit_binding(s: ptr/Analysis, id: int) {
         if n.ty == T_STR { out << "\"\"" }
         else { out << "{0}" }
     } else if n.ty >= ARRAY_BASE { emit_items(s,at(s,n.last)) }
-    else { emit_value(s,n.last,n.ty) }
+    else { emit_expr(s,n.last) }
     out << "; (void)v" << id << ";" << endl
 }
 
@@ -326,7 +326,7 @@ fn emit_stmt(s: ptr/Analysis, id: int) {
     } else if k == "SET" {
         emit_expr(s,n.first)
         out << "="
-        emit_value(s,n.last,at(s,n.first).ty)
+        emit_expr(s,n.last)
     } else { emit_expr(s,id) }
     out << ";" << endl
 }
@@ -484,7 +484,7 @@ fn generate(s: ptr/Analysis) {
                     out << ",sizeof(v" << id << "[0])*" << at(s,binding_node.last).number << ");" << endl
                 } else {
                     out << "v" << id << "="
-                    emit_value(s,binding_node.last,binding_node.ty)
+                    emit_expr(s,binding_node.last)
                     out << ";" << endl
                 }
             } else if binding_node.ty == T_STR { out << "v" << id << "=\"\";" << endl }

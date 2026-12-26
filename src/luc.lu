@@ -243,7 +243,7 @@ fn already_loaded(files: ptr/Sources, info: ptr/int64) bool {
 // Resolve the actual opened file, including symlinks, before relative includes.
 fn file_path(fd: int, path: ptr/byte) bool {
     var link: byte[4096]
-    vid decimal: string = fd
+    vid decimal: string = string(fd)
     append_text(&link[0],0,"/proc/self/fd/")
     append_text(&link[0],14,decimal)
     vid n: int = syscall(89,&link[0],path,PATH_CAP)
@@ -401,7 +401,7 @@ fn write_result(opts: ptr/Options, files: ptr/Sources, s: ptr/Analysis, count: i
     }
     var temp: byte[4096]
     vid prefix: int = dir_length(dest)
-    vid pid: string = syscall(39)
+    vid pid: string = string(syscall(39))
     if prefix >= PATH_CAP { err << "output path too long" << endl return false }
     Memcpy(&temp[0],dest,prefix)
     if !append_text(&temp[0],prefix,".luc-") || !append_text(&temp[0],prefix + 5,pid) {

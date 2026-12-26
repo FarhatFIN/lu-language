@@ -1,0 +1,2 @@
+vid s: string = 42
+fn main() int { return 0 }

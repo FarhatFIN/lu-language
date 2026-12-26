@@ -354,10 +354,10 @@ fn number_text(x: ptr/X86, arena: int) {
     ins(x,0xc3)
 }
 
-fn native_value(x: ptr/X86, id: int, want: int) {
+fn native_value_as_string(x: ptr/X86, id: int) {
     vid ty: int = at(x.sem,id).ty
     native_expr(x,id)
-    if want == T_STR && ty != T_STR {
+    if ty != T_STR {
         if ty == T_BOOL {
             vid img: ptr/Image = x.img
             vid offset: int = reserve_data(img,11)
@@ -389,7 +389,7 @@ fn native_call(x: ptr/X86, n: ptr/AstNode) {
     vid s: ptr/Analysis = x.sem
     vid callee: ptr/AstNode = at(s,n.first)
     var count: int = 0
-    if n.symbol == 0 && n.ty == T_STR { native_value(x,n.last,T_STR) return }
+    if n.symbol == 0 && n.ty == T_STR { native_value_as_string(x,n.last) return }
     // A caller-owned result slot keeps aggregate returns valid after leave.
     if n.ty > TYPE_BASE {
         location(x,frame_slot(x,native_size(x,n.ty)))
@@ -541,7 +541,7 @@ fn init_array(x: ptr/X86, n: ptr/AstNode, base: int) {
     while child != 0 {
         location(x,offset)
         ins(x,0x50)
-        native_value(x,child,ty)
+        native_expr(x,child)
         ins(x,0x59)
         store_value(x,ty)
         set offset = offset + native_size(x,ty)
@@ -579,7 +579,7 @@ fn native_binding(x: ptr/X86, id: int, global: bool) {
     location(x,base)
     ins(x,0x50)
     if n.last == type_id { constant(x,int64(DATA_VA)) }
-    else { native_value(x,n.last,n.ty) }
+    else { native_expr(x,n.last) }
     ins(x,0x59)
     store_value(x,n.ty)
 }
@@ -588,7 +588,7 @@ fn native_set(x: ptr/X86, n: ptr/AstNode) {
     vid dst: ptr/AstNode = at(x.sem,n.first)
     address(x,n.first)
     ins(x,0x50)
-    native_value(x,n.last,dst.ty)
+    native_expr(x,n.last)
     ins(x,0x59)
     if dst.kind == "FIELD" && at(x.sem,dst.symbol).kind == "BIT_FIELD" {
         vid shift: int = slot(x,dst.symbol)

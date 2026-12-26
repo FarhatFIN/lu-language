@@ -85,6 +85,7 @@ fn main() int {
 
 - `vid` declares an immutable binding, `var` a mutable one, and `set` assigns.
 - Types are required: `byte`, `int`, `int64`, `bool`, `str`, `ptr/T`, `T[N]`.
+- `string` and `str` are aliases. Convert integers and booleans explicitly with `string(...)`, as in `vid s: string = string(42)`.
 - Declare functions with `fn` and return values with `return`.
 - Control flow includes `if`, `while`, `loop`, `for`, and `match`.
 - Structures have fields and methods with an explicit `self` parameter.

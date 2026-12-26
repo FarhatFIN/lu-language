@@ -1,0 +1,1 @@
+fn main() int { var n: int = 0 vid s: string = string(&n) return 0 }
