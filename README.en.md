@@ -6,8 +6,7 @@
 
 Lu is a compiled systems language with explicit static types. The [compiler written
 in Lu](self-host/README.md) emits static Linux x86-64 ELF files and can
-rebuild itself. The C compiler in `src/` can bootstrap it from source.
-Both compilers can also emit C11.
+rebuild itself. It can also emit C11.
 
 ```lu
 include <Uios>
@@ -22,8 +21,7 @@ A source file starts with `include` or a declaration. It has no `Lu` header.
 
 ## Quick start
 
-Lu currently targets Linux x86-64. Building the compiler requires GNU Make
-and GCC:
+Building Lu requires Linux x86-64 with `/proc`, GNU Make and GNU coreutils.
 
 ```sh
 make
@@ -49,9 +47,10 @@ gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 
 ## Compiler written in Lu
 
-The standalone compiler runs on Linux x86-64 with /proc and requires no Python.
-For the first build, use GCC or supply a previous standalone Lu compiler with
-`make self-host SEED=/absolute/path/to/luc`.
+The default build verifies the [bootstrap compiler](bootstrap/README.md)
+and compares two successive builds. Supply another compiler with
+`make SEED=/absolute/path/to/luc`. The full `make check` suite also needs
+a C11 compiler to test the optional C backend.
 
 ```sh
 make self-host
@@ -166,13 +165,9 @@ include resolution. Generated C11 is compiled with
 ## Repository layout
 
 ```text
-src/main.c       CLI and program execution
-src/frontend.c   public syntax, type checks, and include
-src/lexer.c      internal representation lexer
-src/parser.c     shared AST construction
-src/semantic.c   additional C backend analysis
-src/x86.c        machine code and static ELF writer
-src/codegen.c    C11 generator
+bootstrap/       seed compiler and checksum
+self-host/       Lu compiler sources and bootstrap rules
+src/luc          link to self-host/build/luc after make
 include/         Uios and tensor.h
 editors/vscode/  VS Code highlighting, diagnostics, and commands
 examples/        shipped Lu programs

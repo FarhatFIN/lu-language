@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compare the Lu source lexer with the bootstrap lexer, including error positions.
+# Compare both standalone lexer backends with the CLI, including error positions.
 set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -22,7 +22,7 @@ compare_tokens() {
     done
 }
 
-for file in ../self-host/lexer.lu ../self-host/tokens.lu ../include/*.lu ../examples/*.lu \
+for file in ../self-host/*.lu ../include/*.lu ../examples/*.lu \
     ../tests/language/good/*.lu ../tests/language/bad/*.lu ../tests/native/*.lu; do
     compare_tokens "$file"
 done
@@ -43,8 +43,7 @@ printf '[LU SELF-HOST] %d lexer comparisons passed\n' "$checked"
 ./luc -c ../self-host/tree.lu -o "$work/tree.c"
 cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror "$work/tree.c" -o "$work/tree-c"
 parsed=0
-for file in ../self-host/ast.lu ../self-host/parser.lu ../self-host/lexer.lu \
-    ../self-host/source.lu ../self-host/tokens.lu ../self-host/tree.lu \
+for file in ../self-host/*.lu \
     ../include/*.lu ../examples/*.lu ../tests/language/good/*.lu ../tests/native/*.lu; do
     for backend in native c; do
         if ! "$work/tree-$backend" < "$file" > "$work/ast-$backend"; then

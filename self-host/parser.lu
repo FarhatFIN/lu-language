@@ -320,7 +320,7 @@ fn parse_function(p: ptr/Parser, method: bool) int {
     expect(p, "LPAREN")
     var count: int = 0
     while !p.failed && p.kind != "RPAREN" {
-        if count == 6 { parse_error(p, "too many parameters") }
+        if count == 6 { parse_error(p, "too many parameters (max 6)") }
         vid receiver: bool = method && count == 0 && word_at(p, "self")
         vid param: int = name_node(p, "PARAM")
         ast_append(p.tree, decl, param)
@@ -332,7 +332,7 @@ fn parse_function(p: ptr/Parser, method: bool) int {
         if !accept(p, "COMMA") { break }
     }
     expect(p, "RPAREN")
-    if p.kind == "ARROW" { parse_error(p, "write the return type directly after the parameter list") }
+    if p.kind == "ARROW" { parse_error(p, "return type syntax '->' was removed") }
     if p.kind != "LBRACE" { ast_append(p.tree, decl, parse_type(p)) }
     ast_append(p.tree, decl, block(p))
     return decl

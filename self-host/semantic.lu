@@ -63,15 +63,46 @@ fn same_name(s: ptr/Analysis, x: int, y: int) bool {
     return true
 }
 
-fn problem(s: ptr/Analysis, id: int, message: str) {
-    if s.failed { return }
-    set s.failed = true
-    vid n: ptr/AstNode = at(s, id)
+fn error_name(s: ptr/Analysis, id: int) {
+    vid n: ptr/AstNode = at(s,id)
     vid src: ptr/byte = s.src
-    source_error(s.sources,n.line,n.col,message)
-    err << " near '"
-    err.put_bytes(&src[n.start], n.length)
+    err.put_bytes(&src[n.start],n.length)
+}
+
+fn type_label(ty: int) str {
+    if ty == T_INT { return "int" }
+    if ty == T_I64 { return "int64" }
+    if ty == T_BYTE { return "byte" }
+    if ty == T_BOOL { return "bool" }
+    if ty == T_STR { return "str" }
+    if ty == T_VOID { return "void" }
+    if ty == T_FLOAT { return "float" }
+    if ty == T_TENSOR { return "Tensor" }
+    if ty < 0 { return "pointer" }
+    if ty >= ARRAY_BASE { return "array" }
+    return "struct"
+}
+
+fn begin_error(s: ptr/Analysis, id: int) bool {
+    if s.failed { return false }
+    set s.failed = true
+    vid n: ptr/AstNode = at(s,id)
+    source_error(s.sources,n.line,n.col,"")
+    return true
+}
+
+fn problem(s: ptr/Analysis, id: int, message: str) {
+    if !begin_error(s,id) { return }
+    err << message << " near '"
+    error_name(s,id)
     err << "'" << endl
+}
+
+fn named_error(s: ptr/Analysis, id: int, prefix: str, suffix: str) {
+    if !begin_error(s,id) { return }
+    err << prefix << " '"
+    error_name(s,id)
+    err << "'" << suffix << endl
 }
 
 fn decl_name(s: ptr/Analysis, id: int) int {
@@ -93,7 +124,12 @@ fn lookup(s: ptr/Analysis, name: int) int {
 
 fn declare(s: ptr/Analysis, id: int) {
     vid name: int = decl_name(s, id)
-    if lookup(s, name) != 0 { problem(s, name, "redeclaration") }
+    if !s.failed && lookup(s,name) != 0 {
+        set s.failed = true
+        source_error(s.sources,at(s,name).line,0,"redeclaration of '")
+        error_name(s,name)
+        err << "' (shadowing is forbidden)" << endl
+    }
     var n: ptr/AstNode = at(s, id)
     set n.previous = s.scope
     set s.scope = id
@@ -128,6 +164,7 @@ fn resolve_type(s: ptr/Analysis, id: int) int {
         }
         set item = def.next
     }
+    if named(s,id,"Tensor") { problem(s,id,"type 'Tensor' needs include <tensor.h>") }
     problem(s,id,"unknown type")
     return 0
 }
@@ -294,7 +331,11 @@ fn check_call(s: ptr/Analysis, id: int, expected: int) int {
             if param == 0 || at(s,param).kind != "PARAM" {
                 problem(s,name,"too many arguments")
             } else {
-                if !compatible(at(s,param).ty,actual) { problem(s,arg,"argument type mismatch") }
+                if !compatible(at(s,param).ty,actual) && begin_error(s,arg) {
+                    err << "argument " << count + 1 << " of '"
+                    error_name(s,name)
+                    err << "' is " << type_label(actual) << ", expected " << type_label(at(s,param).ty) << endl
+                }
                 set param = next_id(s,param)
             }
         }
@@ -327,8 +368,17 @@ fn check_call(s: ptr/Analysis, id: int, expected: int) int {
     if s.tensor {
         vid result: int = library_result(s,name,count)
         if result != 0 { return result }
+        var arity: int = 1
+        while arity <= 4 {
+            if library_result(s,name,arity) != 0 && begin_error(s,name) {
+                err << "'" error_name(s,name)
+                err << "' expects " << arity << " argument(s), got " << count << endl
+                return 0
+            }
+            set arity = arity + 1
+        }
     }
-    problem(s,name,"unknown function or invalid argument count")
+    named_error(s,name,"unknown function","")
     return 0
 }
 
@@ -360,7 +410,14 @@ fn check_binary(s: ptr/Analysis, id: int) int {
         if a != b && !(numeric(a) && numeric(b)) { problem(s,id,"incompatible comparison") }
         return T_BOOL
     }
-    if !numeric(a) || !numeric(b) { problem(s,id,"operator needs numeric operands") }
+    if !numeric(a) || !numeric(b) {
+        if begin_error(s,id) {
+            err << "operator " error_name(s,id)
+            err << " does not support "
+            if !numeric(a) { err << type_label(a) } else { err << type_label(b) }
+            err << endl
+        }
+    }
     if op == "LT" || op == "GT" || op == "LE" || op == "GE" { return T_BOOL }
     if a == T_FLOAT || b == T_FLOAT { return T_FLOAT }
     if a == T_I64 || b == T_I64 { return T_I64 }
@@ -375,9 +432,9 @@ fn check_expr(s: ptr/Analysis, id: int, expected: int) int {
     if k == "BOOL" { return T_BOOL }
     if k == "IDENT" {
         vid decl: int = lookup(s,id)
-        if decl == 0 { problem(s,id,"undeclared name") return 0 }
+        if decl == 0 { named_error(s,id,"undeclared name","") return 0 }
         vid def: ptr/AstNode = at(s,decl)
-        if def.deleted { problem(s,id,"use after Del") }
+        if def.deleted { named_error(s,id,"use of"," after Del") }
         if def.kind == "FUNCTION" || def.kind == "STRUCT" || def.kind == "PACK" { problem(s,id,"expected value") }
         set n.symbol = decl
         return def.ty
@@ -406,7 +463,13 @@ fn check_expr(s: ptr/Analysis, id: int, expected: int) int {
         vid field: int = member(s,owner,n.last,"")
         if field == 0 { problem(s,n.last,"unknown field") return 0 }
         vid member_def: ptr/AstNode = at(s,field)
-        if member_def.kind == "PRIVATE_FIELD" && s.owner != owner { problem(s,n.last,"private field") }
+        if member_def.kind == "PRIVATE_FIELD" && s.owner != owner {
+            if begin_error(s,n.last) {
+                err << "field '" error_name(s,n.last)
+                err << "' of '" error_name(s,decl_name(s,owner))
+                err << "' is private" << endl
+            }
+        }
         if member_def.kind == "FUNCTION" { problem(s,n.last,"method requires call") }
         set n.symbol = field
         return member_def.ty
@@ -450,7 +513,7 @@ fn check_place(s: ptr/Analysis, id: int) {
     while !s.failed {
         vid n: ptr/AstNode = at(s,pos)
         if n.kind == "IDENT" {
-            if at(s,n.symbol).kind == "VID" { problem(s,pos,"cannot assign to immutable binding") }
+            if at(s,n.symbol).kind == "VID" { named_error(s,pos,"cannot assign to immutable","") }
             return
         }
         if n.kind != "FIELD" && n.kind != "INDEX" { problem(s,pos,"expected writable destination") return }
@@ -467,7 +530,15 @@ fn check_binding(s: ptr/Analysis, id: int, global: bool) {
     vid init: int = next_id(s,type_id)
     if init != 0 {
         vid ty: int = infer(s,init,n.ty)
-        if !assignable(n.ty,ty) { problem(s,init,"initializer type mismatch") }
+        if !assignable(n.ty,ty) && begin_error(s,init) {
+            if numeric(ty) && numeric(n.ty) {
+                err << "implicit conversion " << type_label(ty) << " -> " << type_label(n.ty)
+                err << "; write " << type_label(n.ty) << "(...)" << endl
+            } else {
+                err << "cannot initialise '" error_name(s,n.first)
+                err << "' (" << type_label(n.ty) << ") with " << type_label(ty) << endl
+            }
+        }
         if n.ty >= ARRAY_BASE && at(s,init).kind != "ARRAY" {
             problem(s,init,"expected array literal")
         }
@@ -507,7 +578,9 @@ fn check_stmt(s: ptr/Analysis, id: int) bool {
         var value: int = T_VOID
         if n.first != 0 { set value = infer(s,n.first,s.result) }
         if !compatible(s.result,value) || (n.first != 0 && s.result == T_VOID) {
-            problem(s,id,"return type mismatch")
+            if s.result == T_VOID { problem(s,id,"void function must not return a value") }
+            else if n.first == 0 { problem(s,id,"non-void function must return a value") }
+            else { problem(s,id,"return type mismatch") }
         }
         return true
     }
@@ -555,7 +628,7 @@ fn check_stmt(s: ptr/Analysis, id: int) bool {
             if !check_stmt(s,branch.last) { set complete = false }
             set arm = branch.next
         }
-        if !fallback && ty != T_BOOL { problem(s,id,"match needs an else branch") }
+        if !fallback && ty != T_BOOL { if begin_error(s,id) { err << "match on " << type_label(ty) << " needs an else branch" << endl } }
         return fallback && complete
     }
     if k == "WHILE" || k == "LOOP" || k == "FOR" {
@@ -600,7 +673,15 @@ fn check_function(s: ptr/Analysis, id: int, owner: int) {
         declare(s,param)
         set param = next_id(s,param)
     }
-    if !check_stmt(s,n.last) && s.result != T_VOID { problem(s,n.first,"missing return") }
+    if !check_stmt(s,n.last) && s.result != T_VOID {
+        if begin_error(s,n.first) {
+            err << "missing return in non-void "
+            if owner != 0 { err << "method '" error_name(s,decl_name(s,owner)) err << "." }
+            else { err << "function '" }
+            error_name(s,n.first)
+            err << "'" << endl
+        }
+    }
     set s.scope = saved
 }
 

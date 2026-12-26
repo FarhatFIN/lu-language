@@ -1,3 +1,4 @@
+include <dump>
 include <codegen>
 include <x86>
 
@@ -12,6 +13,13 @@ struct Options {
     pub engine: ptr/byte
     pub engine_arg: int
     pub has_target: bool
+    pub run_fd: int
+    pub run: bool
+    pub tokens: bool
+    pub ast: bool
+    pub stats: bool
+    pub debug: bool
+    pub level: int
     pub help: bool
     pub check: bool
     pub emit_c: bool
@@ -68,6 +76,7 @@ fn include_env(env: ptr/Source) ptr/byte {
 fn cli_options(opts: ptr/Options, args: ptr/Source) bool {
     vid data: ptr/byte = args.data
     var pos: int = zlen(data) + 1
+    set opts.level = 2
     var mode: bool = false
     var flags: bool = true
     while pos < args.size {
@@ -92,6 +101,23 @@ fn cli_options(opts: ptr/Options, args: ptr/Source) bool {
             set pos = pos + zlen(opts.target) + 1
             continue
         }
+        if flags && zmatch(arg,"-t") { set opts.tokens = true continue }
+        if flags && zmatch(arg,"-a") { set opts.ast = true continue }
+        if flags && zmatch(arg,"-d") { set opts.debug = true continue }
+        if flags && zmatch(arg,"-s") { set opts.stats = true continue }
+        if flags && arg[0] == 45 && arg[1] == 79 {
+            var level: ptr/byte = &arg[2]
+            if level[0] == 0 && pos < args.size {
+                set level = &data[pos]
+                set pos = pos + zlen(level) + 1
+            }
+            if level[0] < 48 || level[0] > 51 || level[1] != 0 {
+                err << "invalid optimisation level" << endl
+                return false
+            }
+            set opts.level = int(level[0]) - 48
+            continue
+        }
         if flags && arg[0] == 45 {
             if mode { return false }
             set mode = true
@@ -100,9 +126,26 @@ fn cli_options(opts: ptr/Options, args: ptr/Source) bool {
             else if !zmatch(arg,"-n") { return false }
             continue
         }
-        if opts.has_source { return false }
+        if opts.has_source {
+            if !opts.run && zmatch(arg,"make") { set opts.run = true continue }
+            err << "expected exactly one source file" << endl
+            return false
+        }
         set opts.source = arg
         set opts.has_source = true
+    }
+    if (opts.ast && opts.tokens) || (mode && (opts.ast || opts.tokens)) { return false }
+    if opts.run && (opts.emit_c || opts.check || opts.tokens || opts.ast) {
+        err << "make cannot be combined with -c or inspection modes" << endl
+        return false
+    }
+    if opts.has_target && !opts.tokens && !opts.ast {
+        vid path: ptr/byte = opts.target
+        vid size: int = zlen(path)
+        if size >= 2 && zmatch(&path[size - 2],".c") {
+            if opts.run { err << "make writes an executable, not C source" << endl return false }
+            if !mode { set opts.emit_c = true }
+        }
     }
     return opts.has_source
 }
@@ -118,7 +161,7 @@ fn default_target(opts: ptr/Options, buf: ptr/byte) bool {
     else { set end = end - 1 }
     Memcpy(buf,path,end)
     set buf[end] = 0
-    if opts.emit_c && !append_text(buf,end,".lu.c") { return false }
+    if opts.emit_c && !append_text(buf,end,".c") { return false }
     set opts.target = buf
     return true
 }
@@ -287,7 +330,7 @@ fn parse_unit(files: ptr/Sources, unit: ptr/SourceFile, src: ptr/byte, size: int
     var token: Token
     var ok: bool = parse_source(&parser,&tree,&lex,&token,src,size)
     if !ok {
-        diagnostic(unit.path,token.line,token.col,parser.message)
+        syntax_diagnostic(unit.path,&parser,&tree,&token,src)
         err << endl
     } else {
         vid nodes: ptr/AstNode = tree.nodes
@@ -346,7 +389,13 @@ fn load_file(files: ptr/Sources, fd: int, depth: int) bool {
 fn write_result(opts: ptr/Options, files: ptr/Sources, s: ptr/Analysis, count: int) bool {
     vid dest: ptr/byte = opts.target
     var info: int64[18]
-    if syscall(4,dest,&info[0]) == 0 && already_loaded(files,&info[0]) {
+    vid exists: bool = syscall(4,dest,&info[0]) == 0
+    // st_mode is the low 32 bits of the fourth word on Linux x86-64.
+    if exists && (int(info[3]) % 65536) / 4096 != 8 {
+        err << "failed to write output: expected regular file" << endl
+        return false
+    }
+    if exists && already_loaded(files,&info[0]) {
         err << "output would overwrite an input file" << endl
         return false
     }
@@ -361,11 +410,15 @@ fn write_result(opts: ptr/Options, files: ptr/Sources, s: ptr/Analysis, count: i
     }
     // O_WRONLY | O_CREAT | O_EXCL, initially private.
     vid fd: int = syscall(2,&temp[0],193,384)
-    if fd < 0 { err << "cannot create temporary output" << endl return false }
+    if fd < 0 { err << "cannot create temporary output for " err.put_chars(dest) err << endl return false }
     var ok: bool = syscall(33,fd,1) == 1
     if fd != 1 { syscall(3,fd) }
     if ok {
-        if opts.emit_c { generate(s) set ok = !s.failed }
+        if opts.emit_c {
+            out << "/* Lu compiler, suggested -O" << opts.level << " */" << endl
+            generate(s)
+            set ok = !s.failed
+        }
         else { set ok = generate_native(s,count) }
         var permissions: int = 493
         if opts.emit_c { set permissions = 420 }
@@ -384,6 +437,11 @@ fn compile_program(opts: ptr/Options, files: ptr/Sources) bool {
         err.put_chars(opts.source)
         err << ": cannot open source" << endl
         return false
+    }
+    if opts.tokens {
+        var input: Source
+        if !read_fd(&input,fd) { return false }
+        return dump_tokens(input.data,input.size) == 0
     }
     if !load_file(files,fd,0) { return false }
     if files.tensor && !opts.check && !opts.emit_c {
@@ -404,7 +462,19 @@ fn compile_program(opts: ptr/Options, files: ptr/Sources) bool {
         set analysis.sources = files
         set analysis.tensor = files.tensor
         set ok = analyze(&analysis,&tree)
-        if ok && !opts.check { set ok = write_result(opts,files,&analysis,tree.count) }
+        if opts.stats { err << files.count << " files, " << tree.count << " AST nodes" << endl }
+        if ok && opts.ast { dump_analysis(&analysis,tree.count) }
+        else if ok && !opts.check {
+            if opts.run && !opts.has_target {
+                // A close-on-exec memfd leaves no temporary executable on disk.
+                vid fd_run: int = syscall(319,"lu-make",1)
+                if fd_run < 0 || syscall(33,fd_run,1) != 1 { err << "cannot create executable" << endl return false }
+                set ok = generate_native(&analysis,tree.count)
+                set opts.run_fd = fd_run
+            } else {
+                set ok = write_result(opts,files,&analysis,tree.count)
+            }
+        }
     }
     ast_free(&tree)
     return ok
@@ -440,4 +510,57 @@ fn run_engine(opts: ptr/Options, args: ptr/Source, env: ptr/Source) {
     set envp[count] = 0
     syscall(59,opts.engine,argv,envp)
     err << "cannot run selected compiler" << endl
+}
+
+
+// Traverse the resolved AST, including calls introduced by stream operators.
+fn dump_analysis(s: ptr/Analysis, count: int) {
+    var id: int = 1
+    while id <= count {
+        vid n: ptr/AstNode = at(s,id)
+        if n.kind == "FUNCTION" {
+            out << "FUNC_DECL "
+        } else if n.kind == "CALL" || (n.kind == "BINARY" && n.symbol != 0) {
+            out << "FUNC_CALL "
+        } else { out << n.kind << " " }
+        out << n.line << ":" << n.col << " sval='"
+        if n.kind == "FUNCTION" { raw_token(s,at(s,n.first)) }
+        else if n.kind == "BINARY" && n.symbol != 0 {
+            vid method: ptr/AstNode = at(s,n.symbol)
+            raw_token(s,at(s,first(s,method.parent)))
+            out << "__"
+            raw_token(s,at(s,method.first))
+        } else if n.kind == "CALL" { raw_token(s,at(s,n.first)) }
+        else { raw_token(s,n) }
+        out << "'" << endl
+        set id = id + 1
+    }
+}
+
+fn syntax_diagnostic(path: ptr/byte, p: ptr/Parser, tree: ptr/Ast, t: ptr/Token, src: ptr/byte) {
+    diagnostic(path,t.line,t.col,"")
+    vid nodes: ptr/AstNode = tree.nodes
+    vid msg: str = p.message
+    if msg == "expected top-level declaration" {
+        if word_at(p,"Lu") { err << "source header 'Lu' was removed" return }
+        if t.kind == "VAR" { err << "global state must be declared immutable with 'vid'" return }
+        err << "unexpected token '" err.put_bytes(&src[t.start],t.length)
+        err << "' at top level"
+    } else if msg == "expected call or stream operation" && tree.count > 0 {
+        vid stmt_node: ptr/AstNode = &nodes[tree.count]
+        if t.kind == "ASSIGN" { err << "undeclared name '" }
+        else { err << "unexpected token '" }
+        err.put_bytes(&src[stmt_node.start],stmt_node.length)
+        err << "'; " << msg
+    } else if msg == "expected ':'" && t.kind == "ASSIGN" && tree.count > 0 {
+        vid binding_name: ptr/AstNode = &nodes[tree.count]
+        err << "missing type for '" err.put_bytes(&src[binding_name.start],binding_name.length)
+        err << "'"
+    } else if msg == "expected ':'" || msg == "expected block" {
+        if msg == "expected block" { err << "expected '{'" }
+        else { err << msg }
+        err << " before '" err.put_bytes(&src[t.start],t.length) err << "'"
+    } else if msg == "unexpected character" {
+        err << msg << " '" << src[t.start] << "'"
+    } else { err << msg }
 }

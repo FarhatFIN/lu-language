@@ -33,7 +33,7 @@ output so matching backend bugs cannot pass by agreement alone.
 
 ## Sanitizers
 
-CI rebuilds the compiler with ASan/UBSan and repeats `make check`. Leak
+CI runs `make check-sanitized` to instrument the Lu compiler through the C11 backend, compare ELF output and run regressions. Leak
 detection is currently disabled. These checks cover the compiler, not the
 memory safety of arbitrary Lu programs. Coverage is listed in
 `tests/conformance/MAP.md`.

@@ -86,5 +86,10 @@ fn source_error(files: ptr/Sources, line: int, col: int, message: str) {
         set i = i + 1
     }
     vid match_file: ptr/SourceFile = &records[best]
-    diagnostic(match_file.path,line - match_file.line + 1,col,message)
+    vid local_line: int = line - match_file.line + 1
+    if col > 0 { diagnostic(match_file.path,local_line,col,message) }
+    else {
+        err.put_chars(match_file.path)
+        err << ":" << local_line << ": error: " << message
+    }
 }

@@ -95,7 +95,7 @@ var a: int[1] = [1] var b: int[1] = a|expected array literal
 var n: int = 0 set n = true|assignment type mismatch
 vid a: int = 1 set a = 2|immutable
 var a: int[1] = [1,2]|too many array elements
-var p: ptr/byte = Alloc(4) Del p Del p|use after Del
+var p: ptr/byte = Alloc(4) Del p Del p|use of 'p' after Del
 ERRORS
 cat > "$sample" <<'LU'
 include <Uios>
@@ -137,8 +137,8 @@ else
 fi
 
 "$luc" --help | grep -q -- '--check'
-expect_error 2 usage
-expect_error 2 usage -c -n "$sample"
+expect_error 1 Usage
+expect_error 1 Usage -c -n "$sample"
 mkdir "$work/lib"
 export LU_INCLUDE="$work/missing:$work/lib"
 echo 'include <alias>
@@ -152,7 +152,7 @@ test ! -e "${entry%.lu}"
 "$luc" "$entry"
 "${entry%.lu}"
 "$luc" -c "$entry"
-test -s "$entry.c"
+test -s "${entry%.lu}.c"
 expect_error 1 'overwrite' "$entry" -o "$entry"
 expect_error 1 'overwrite' "$entry" -o "$work/lib/alias.lu"
 echo 'invalid' > "$sample"

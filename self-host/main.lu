@@ -5,12 +5,16 @@ fn main() int {
     if !read_proc("/proc/self/cmdline",&args) { return 2 }
     var opts: Options
     if !cli_options(&opts,&args) {
-        err << "usage: luc [-n | -c | --check] source.lu [-o output]" << endl
-        return 2
+        err << "Usage: luc [-n | -c | --check] source.lu [-o output]" << endl
+        return 1
     }
     if opts.help {
-        out << "Lu Compiler (Linux x86-64)" << endl
-        out << "usage: luc [-n | -c | --check] source.lu [-o output]" << endl
+        out << "Lu Compiler" << endl
+        out << "Usage: luc [-n | -c | --check] source.lu [-o output]" << endl
+        out << "  make     compile and run (after source)" << endl
+        out << "  -t / -a  dump tokens / resolved AST" << endl
+        out << "  -s / -d  print statistics / build details" << endl
+        out << "  -O0..3   C optimisation hint" << endl
         out << "  -n       static ELF (default)" << endl
         out << "  -c       emit C11" << endl
         out << "  --check  parse and check types only" << endl
@@ -18,7 +22,7 @@ fn main() int {
         return 0
     }
     var target: byte[4096]
-    if !opts.check && !opts.has_target && !default_target(&opts,&target[0]) {
+    if !opts.check && !opts.ast && !opts.tokens && !opts.has_target && !default_target(&opts,&target[0]) {
         err << "invalid output path" << endl
         return 2
     }
@@ -38,6 +42,17 @@ fn main() int {
     set files.program = &program
     set files.paths = include_env(&env)
     set files.exe_dir = &executable[0]
+    if opts.debug || opts.emit_c { err << "[luc] compiling (Lu, O" << opts.level << ")" << endl }
+    var saved: int = -1
+    if opts.run { set saved = syscall(32,1) if saved < 0 { return 1 } }
     if !compile_program(&opts,&files) { return 1 }
+    if opts.run {
+        if syscall(33,saved,1) != 1 { return 1 }
+        syscall(3,saved)
+        if opts.has_target { syscall(59,opts.target,0,0) }
+        else { syscall(322,opts.run_fd,"",0,0,4096) }
+        err << "cannot execute program" << endl
+        return 1
+    }
     return 0
 }

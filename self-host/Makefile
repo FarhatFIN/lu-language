@@ -2,30 +2,25 @@
 .PHONY: all verify verify-native clean force
 all: build/luc
 
-MODULES = main.lu luc.lu source.lu lexer.lu ast.lu parser.lu semantic.lu codegen.lu \
+MODULES = main.lu luc.lu dump.lu source.lu lexer.lu ast.lu parser.lu semantic.lu codegen.lu \
           x86.lu linker.lu ../include/Uios.lu ../include/string.lu
 
-ifneq ($(SEED),)
+ifndef SEED
+SEED = ../bootstrap/luc-linux-x86_64
+build/stage1: $(SEED) ../bootstrap/SHA256SUMS
+else
 build/stage1: force
 endif
 
 build/stage1: $(MODULES) Makefile
 	mkdir -p build
-	@if test -n "$(SEED)"; then \
-	    "$(SEED)" -n main.lu -o $@; \
-	elif test -x build/luc && test -f build/cli.stamp; then \
-	    build/luc -n main.lu -o $@; \
-	else \
-	    $(MAKE) -C ../src all && \
-	    ../src/luc -n main.lu -o build/bootstrap && \
-	    build/bootstrap -n main.lu -o $@; \
-	fi
+	@if test "$(origin SEED)" = file; then cd .. && sha256sum -c bootstrap/SHA256SUMS; fi
+	"$(SEED)" -n main.lu -o $@
 
 build/luc: build/stage1
 	$< -n main.lu -o build/stage2
 	cmp build/stage1 build/stage2
 	mv build/stage2 $@
-	touch build/cli.stamp
 
 verify-native: build/luc
 	build/luc -n main.lu -o build/verify
@@ -36,4 +31,4 @@ verify: verify-native
 	sh ../tests/self_host_compiler.sh c
 
 clean:
-	rm -f build/bootstrap build/stage1 build/stage2 build/luc build/verify build/cli.stamp
+	rm -f build/stage1 build/stage2 build/luc build/verify build/sanitized.c build/sanitized build/from-sanitized

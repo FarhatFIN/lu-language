@@ -2,8 +2,8 @@
 
 Lu has one public source format: a headerless sequence of includes and
 declarations defined in SPEC.md. Do not add generation labels, numbered product
-banners or alternate dialect entry points. The compiler's shared parser
-consumes an internal representation; it is not a public source interface.
+banners or alternate dialect entry points. The compiler sources live in
+`self-host/`. Both backends consume the same validated AST.
 
 Before editing, read the relevant implementation and callers. A behavior
 change needs a meaningful positive or negative regression, appropriate
@@ -11,7 +11,7 @@ coverage on both backends, and a matching specification update.
 
 Run `make check` from the repository root before submitting. It includes
 shell syntax checks, CLI, language fixtures, native/C parity, examples and
-include resolution. CI repeats the suite with ASan/UBSan; leak detection is
+include resolution. CI instruments the Lu compiler through C11 with ASan/UBSan; leak detection is
 currently disabled. Keep native output static and independent of libc,
 assemblers and linkers.
 

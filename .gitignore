@@ -13,3 +13,5 @@ src/luc
 *.tmp
 *.swp
 .DS_Store
+
+/.sanitized/luc

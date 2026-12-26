@@ -232,7 +232,7 @@ fn emit_binding(s: ptr/Analysis, id: int) {
         else { out << "{0}" }
     } else if n.ty >= ARRAY_BASE { emit_items(s,at(s,n.last)) }
     else { emit_value(s,n.last,n.ty) }
-    out << ";" << endl
+    out << "; (void)v" << id << ";" << endl
 }
 
 fn emit_match(s: ptr/Analysis, id: int, n: ptr/AstNode) {
@@ -343,7 +343,16 @@ fn emit_function(s: ptr/Analysis, id: int, prototype: bool) {
     }
     out << ")"
     if prototype { out << ";" << endl }
-    else { emit_stmt(s,n.last) }
+    else {
+        out << "{" << endl
+        set param = next_id(s,n.first)
+        while at(s,param).kind == "PARAM" {
+            out << "(void)v" << param << ";" << endl
+            set param = next_id(s,param)
+        }
+        emit_stmt(s,n.last)
+        out << "}" << endl
+    }
 }
 
 fn emit_functions(s: ptr/Analysis, prototype: bool) {

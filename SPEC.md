@@ -296,9 +296,9 @@ Evidence: `tests/cli_test.sh`, `tests/include_test.sh`,
 
 1. Resolution order: the including file's directory, process CWD,
    `./include`, `../include`, `<dir of luc>/include`,
-   `<dir of luc>/../include`, then colon-separated `$LU_INCLUDE` entries.
+   `<dir of luc>/../include`, `<dir of luc>/../../include`, then colon-separated `$LU_INCLUDE` entries.
 2. `.lu` is appended unless already present; an exact-name fallback also exists.
-3. Include-once uses canonical paths (`realpath`); diamonds and cycles terminate.
+3. Include-once uses device and inode identity; diamonds and cycles terminate.
 4. Included Lu files are headerless, like the main source.
 5. A missing or invalid include is an error and creates no output file.
 6. `tensor.h` is the only supported C header and requires the C backend.
@@ -390,9 +390,8 @@ ELF dependency checks in `tests/native_test.sh`.
 
 ## 12. Compiler boundary
 
-`src/main.c` always calls `lu_lower` in `src/frontend.c`. The shared lexer,
-parser and AST are internal implementation details and cannot be selected
-as another input dialect. Both output backends consume the validated result.
+`self-host/main.lu` drives file loading, parsing and semantic analysis.
+The native and C11 backends consume the same validated AST.
 The CLI banner is `Lu Compiler`; no product release number is exposed.
 
 ## Annex A - Known gaps
@@ -403,7 +402,7 @@ The CLI banner is `Lu Compiler`; no product release number is exposed.
 | U-03 | `auto` type inference is absent. |
 | U-04 | `Vector` and general C FFI are absent. |
 | U-06 | With `include <Uios>`, `in.read_int_raw(&x)` performs one read of up to four bytes into an `int`. It returns true if any bytes were read. Use `in >> x` for text. |
-| U-07 | Diagnostics have file/line/message, without column or structured hints. |
+| U-07 | Diagnostics have file/line/message, with optional column and no structured hints. |
 | U-08 | Deep native recursion can exhaust the stack without a diagnostic. |
 | U-09 | Overflow, division by zero and expression evaluation order remain unspecified. |
 | U-10 | The grammar has not been exhaustively checked against the parser. |

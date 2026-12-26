@@ -9,10 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run regressions
+      - name: Bootstrap without a C compiler and run regressions
         run: |
-          make -C src -j2
-          make -C src check
+          make -j2 CC=false
+          make check
 
   sanitizers:
     runs-on: ubuntu-latest
@@ -21,9 +21,5 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1
     steps:
       - uses: actions/checkout@v4
-      - name: Build instrumented compiler
-        run: >-
-          make -C src -j2
-          CFLAGS='-std=c11 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-pie -no-pie'
-      - name: Run regressions under sanitizers
-        run: make -C src check
+      - name: Instrument the Lu compiler through its C11 backend
+        run: make check-sanitized

@@ -1,23 +1,12 @@
-# Lu compiler
-CC = gcc
-CFLAGS = -std=c11 -Wall -Wextra -Wpedantic \
-         -Wno-unused-parameter -Wno-unused-function \
-         -Wno-overlength-strings -g -O2
+# Keep the existing public executable path for scripts and editor integrations.
 TARGET = luc
-SRCS = main.c lexer.c parser.c semantic.c codegen.c libraries.c util.c x86.c frontend.c
-OBJS = $(SRCS:.c=.o)
-
 .PHONY: all check lint test test-all test-cli test-native test-language test-examples test-includes test-self-host clean
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $^
-
-%.o: %.c lu.h
-	$(CC) $(CFLAGS) -c -o $@ $<
-
-main.o frontend.o: frontend.h
-main.o x86.o: x86.h
+.PHONY: force
+$(TARGET): force
+	$(MAKE) -C ../self-host all
+	ln -sfn ../self-host/build/luc $@
 
 # Keep stages ordered even when invoked with make -j.
 check: $(TARGET)
@@ -59,4 +48,5 @@ test-self-host: $(TARGET)
 	$(MAKE) -C ../self-host verify
 
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(TARGET)
+	$(MAKE) -C ../self-host clean
