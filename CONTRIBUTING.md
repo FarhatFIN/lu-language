@@ -3,7 +3,7 @@
 Lu has one public source format: a headerless sequence of includes and
 declarations defined in SPEC.md. Do not add generation labels, numbered product
 banners or alternate dialect entry points. The compiler sources live in
-`self-host/`. Both backends consume the same validated AST.
+`src/`. Both backends consume the same validated AST.
 
 Before editing, read the relevant implementation and callers. A behavior
 change needs a meaningful positive or negative regression, appropriate

@@ -1,4 +1,4 @@
-// Build with luc -n self-host/tree.lu -o tree. Run with ./tree < file.lu.
+// Build with luc -n src/tree.lu -o tree. Run with ./tree < file.lu.
 include <source>
 include <parser>
 

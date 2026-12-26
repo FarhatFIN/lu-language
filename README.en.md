@@ -5,7 +5,7 @@
 # Lu
 
 Lu is a compiled systems language with explicit static types. The [compiler written
-in Lu](self-host/README.md) emits static Linux x86-64 ELF files and can
+in Lu](src/README.md) emits static Linux x86-64 ELF files and can
 rebuild itself. It can also emit C11.
 
 ```lu
@@ -53,10 +53,10 @@ and compares two successive builds. Supply another compiler with
 a C11 compiler to test the optional C backend.
 
 ```sh
-make self-host
-./self-host/build/luc examples/showcase.lu -o /tmp/lu-native
+make
+./src/luc examples/showcase.lu -o /tmp/lu-native
 /tmp/lu-native
-make -C self-host verify-native
+make -C src verify-native
 ```
 
 ## Language basics
@@ -166,8 +166,8 @@ include resolution. Generated C11 is compiled with
 
 ```text
 bootstrap/       seed compiler and checksum
-self-host/       Lu compiler sources and bootstrap rules
-src/luc          link to self-host/build/luc after make
+src/             Lu compiler sources and bootstrap rules
+src/luc          compiler executable after make
 include/         Uios and tensor.h
 editors/vscode/  VS Code highlighting, diagnostics, and commands
 examples/        shipped Lu programs

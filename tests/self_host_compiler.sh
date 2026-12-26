@@ -1,8 +1,8 @@
 #!/bin/sh
-# Run from self-host, using only the rebuilt compiler for Lu inputs.
+# Run from src, using only the rebuilt compiler for Lu inputs.
 set -eu
 backend=$1
-luc=$PWD/build/luc
+luc=$PWD/luc
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 good=0

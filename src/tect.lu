@@ -1,6 +1,0 @@
-include <Uios>
-
-fn main() int {
-    out << "Hello" << endl
-    return 0
-}

@@ -1,4 +1,4 @@
-// Build with luc -n self-host/tokens.lu -o tokens. Run with ./tokens < file.lu.
+// Build with luc -n src/tokens.lu -o tokens. Run with ./tokens < file.lu.
 include <dump>
 
 fn main() int {

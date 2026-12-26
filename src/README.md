@@ -7,29 +7,29 @@
 ## Сборка
 
 Запустите `make` из корня проекта. Сборка проверяет SHA-256
-[начального компилятора](../bootstrap/README.md) и создаёт ссылку
-`src/luc` на `self-host/build/luc`. Для сборки без комплектного файла
+[начального компилятора](../bootstrap/README.md) и собирает
+исполняемый файл `src/luc`. Для сборки без комплектного файла
 передайте абсолютный путь к уже работающему компилятору Lu.
 
 ```sh
 make SEED=/absolute/path/to/luc
-make -C self-host verify-native
+make -C src verify-native
 ```
 
-Каждая сборка создаёт `build/stage1`, который собирает `build/stage2`.
+Каждая сборка создаёт `src/build/stage1`, который собирает `src/build/stage2`.
 Make сравнивает ELF-файлы побайтно и после совпадения устанавливает второе
-поколение как `build/luc`. Проверка `verify-native` повторяет сборку ещё раз,
+поколение как `src/luc`. Проверка `verify-native` повторяет сборку ещё раз,
 проверяет сегменты ELF, вывод программ, коды завершения и ошибки исходников.
 Для полного прогона с дополнительной проверкой C-бэкенда есть `make check`.
 
 ## Запуск из корня проекта
 
 ```sh
-./self-host/build/luc --check examples/showcase.lu
-./self-host/build/luc -n examples/showcase.lu -o /tmp/showcase
+./src/luc --check examples/showcase.lu
+./src/luc -n examples/showcase.lu -o /tmp/showcase
 /tmp/showcase
-./self-host/build/luc self-host/main.lu -o /tmp/new-luc
-./self-host/build/luc --engine /tmp/new-luc examples/strings.lu -o /tmp/strings
+./src/luc src/main.lu -o /tmp/new-luc
+./src/luc --engine /tmp/new-luc examples/strings.lu -o /tmp/strings
 /tmp/strings
 ```
 

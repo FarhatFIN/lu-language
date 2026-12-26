@@ -3,8 +3,8 @@
 set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-./luc -n ../self-host/tokens.lu -o "$work/native"
-./luc -c ../self-host/tokens.lu -o "$work/tokens.c"
+./luc -n ../src/tokens.lu -o "$work/native"
+./luc -c ../src/tokens.lu -o "$work/tokens.c"
 cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror "$work/tokens.c" -o "$work/c"
 checked=0
 compare_tokens() {
@@ -22,7 +22,7 @@ compare_tokens() {
     done
 }
 
-for file in ../self-host/*.lu ../include/*.lu ../examples/*.lu \
+for file in ../src/*.lu ../include/*.lu ../examples/*.lu \
     ../tests/language/good/*.lu ../tests/language/bad/*.lu ../tests/native/*.lu; do
     compare_tokens "$file"
 done
@@ -39,11 +39,11 @@ awk 'BEGIN { printf "\""; for (i=0;i<16384;i++) printf "x"; print "\"" }' > "$wo
 compare_tokens "$work/long.lu"
 printf '[LU SELF-HOST] %d lexer comparisons passed\n' "$checked"
 
-./luc -n ../self-host/tree.lu -o "$work/tree-native"
-./luc -c ../self-host/tree.lu -o "$work/tree.c"
+./luc -n ../src/tree.lu -o "$work/tree-native"
+./luc -c ../src/tree.lu -o "$work/tree.c"
 cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror "$work/tree.c" -o "$work/tree-c"
 parsed=0
-for file in ../self-host/*.lu \
+for file in ../src/*.lu \
     ../include/*.lu ../examples/*.lu ../tests/language/good/*.lu ../tests/native/*.lu; do
     for backend in native c; do
         if ! "$work/tree-$backend" < "$file" > "$work/ast-$backend"; then

@@ -390,7 +390,7 @@ ELF dependency checks in `tests/native_test.sh`.
 
 ## 12. Compiler boundary
 
-`self-host/main.lu` drives file loading, parsing and semantic analysis.
+`src/main.lu` drives file loading, parsing and semantic analysis.
 The native and C11 backends consume the same validated AST.
 The CLI banner is `Lu Compiler`; no product release number is exposed.
 
