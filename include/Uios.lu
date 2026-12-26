@@ -1,52 +1,11 @@
-
-// =========================================================================
-//  Uios - потоки ввода-вывода в духе <iostream>.
-//
-//      incl <Uios>
-//
-//      out << "x = " << 42 << endl
-//      err << "ошибка" << endl
-//      in >> n
-//
-//  `<<` отправляет значение в поток, `>>` читает значение из потока.
-//  Оператор выбирает метод по типу правого операнда:
-//
-//      int    -> put_int   / get_int
-//      int64  -> put_i64   / get_i64
-//      byte   -> put_byte  / get_byte      (пишется сам байт, не число)
-//      bool   -> put_bool  / get_bool      (true / false)
-//      str    -> put_str
-//      ptr/T  -> put_ptr
-//
-//  Методы возвращают ptr/свой тип, поэтому цепочка `out << a << b` работает:
-//  каждый `<<` подставляет в поток очередное значение.
-//
-//  Вывод не буферизуется: один вызов - один write(2). Поэтому endl - это
-//  просто "\n", а flush() ничего не делает, но остаётся ради совместимости
-//  с привычной записью `out.flush()`.
-//
-//  Потоки не хранят состояния: дескриптор зашит в тип (out_t -> 1,
-//  err_t -> 2, in_t -> 0), потому что vid-переменные неизменяемы и
-//  поле потока нельзя было бы перенастроить. Поле `pad` держит структуру
-//  непустой: пустые структуры - расширение C.
-// =========================================================================
-
-// -- байтовые примитивы -------------------------------------------------
-
-fn __uios_len(s: str) int {
-    var i: int = 0
-    while s[i] != 0 {
-        set i = i + 1
-    }
-    ret i
-}
+incl <string>
 
 fn __uios_write(fd: int, p: ptr/byte, n: int) int {
     ret syscall(1, fd, p, n)
 }
 
 fn __uios_puts(fd: int, s: str) int {
-    ret syscall(1, fd, s, __uios_len(s))
+    ret syscall(1, fd, s, str_len(s))
 }
 
 fn __uios_putc(fd: int, c: byte) int {
@@ -55,7 +14,7 @@ fn __uios_putc(fd: int, c: byte) int {
     ret syscall(1, fd, &b[0], 1)
 }
 
-// Десятичная запись int64: 20 цифр + знак с запасом.
+
 fn __uios_puti(fd: int, v: int64) int {
     var buf: byte[24]
     var i: int = 24
@@ -82,7 +41,6 @@ fn __uios_puti(fd: int, v: int64) int {
     ret syscall(1, fd, &buf[i], 24 - i)
 }
 
-// Один байт из потока; -1 - конец файла или ошибка.
 fn __uios_readc(fd: int) int {
     var b: byte[1]
     var r: int = syscall(0, fd, &b[0], 1)
@@ -92,9 +50,7 @@ fn __uios_readc(fd: int) int {
     ret int(b[0])
 }
 
-// Целое в десятичной записи. Ведущие пробелы пропускаются, чтение
-// останавливается на первом не-символе цифры (он уже съеден).
-// Конец файла даёт 0.
+
 fn __uios_geti(fd: int) int64 {
     var n: int64 = 0
     var neg: bool = false
@@ -120,8 +76,6 @@ fn __uios_geti(fd: int) int64 {
     ret n
 }
 
-// Строка до перевода строки. Возвращает длину; сама строка
-// дописывается нулём, поэтому её можно печатать как str.
 fn __uios_getline(fd: int, p: ptr/byte, cap: int) int {
     var n: int = 0
     var b: byte[1]
@@ -149,7 +103,7 @@ fn __uios_getline(fd: int, p: ptr/byte, cap: int) int {
     ret n
 }
 
-// -- вывод --------------------------------------------------------------
+
 
 struct out_t {
     pub pad: byte
@@ -194,7 +148,7 @@ struct out_t {
         ret self
     }
 
-    // Печатает байты до нуля - так выводят буфер, заполненный get_line.
+
     fn put_chars(self, p: ptr/byte) ptr/out_t {
         var i: int = 0
         while p[i] != 0 {
@@ -266,10 +220,14 @@ struct err_t {
     }
 }
 
-// -- ввод ---------------------------------------------------------------
 
 struct in_t {
     pub pad: byte
+
+    // A single raw read preserves the byte count semantics of syscall.
+    fn read_int_raw(self, dst: ptr/int) bool {
+        ret syscall(0, 0, dst, 4) > 0
+    }
 
     fn get_int(self, dst: ptr/int) ptr/in_t {
         set dst[0] = int(__uios_geti(0))
@@ -300,13 +258,13 @@ struct in_t {
         ret self
     }
 
-    // Возвращает длину прочитанной строки (без завершающего нуля).
+
     fn get_line(self, dst: ptr/byte, cap: int) int {
         ret __uios_getline(0, dst, cap)
     }
 }
 
-// -- сами потоки и общая константа конца строки ------------------------
+
 
 vid out: out_t
 vid err: err_t

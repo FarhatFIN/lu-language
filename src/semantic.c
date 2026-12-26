@@ -1,8 +1,5 @@
 #include "lu.h"
 
- 
- 
- 
 static void sym_add(SymTable *st, const char *name, const char *type,
                     int scope, bool is_ptr, bool is_func,
                     bool is_const, int decl_line) {
@@ -28,15 +25,10 @@ static Symbol *sym_find(SymTable *st, const char *name) {
     return NULL;
 }
 
- 
- 
- 
 static bool is_backend_builtin(const char *name) {
-    return !strcmp(name, "syscall") || !strcmp(name, "exit") ||
-           !strcmp(name, "strlen");
+    return !strcmp(name, "syscall");
 }
 
- 
 static Symbol *sym_find_in_scope(SymTable *st, const char *name, int scope) {
     for (int i = 0; i < st->count; i++)
         if (st->entries[i].block_scope == scope &&
@@ -45,51 +37,18 @@ static Symbol *sym_find_in_scope(SymTable *st, const char *name, int scope) {
     return NULL;
 }
 
-static bool semantic_is_class_like(NodeKind k) {
-    return k == NODE_CLASS_DECL || k == NODE_INTERFACE_DECL ||
-           k == NODE_IMPL_DECL || k == NODE_TEMPLATE_DECL ||
-           k == NODE_STRUCT_DECL;
+static const char *canonical_type(const char *t) {
+    if (!t) return NULL;
+    if (!strcmp(t, "char")) return "byte";
+    if (!strcmp(t, "string")) return "str";
+    return t;
 }
-
- 
-static bool g_has_c_headers = false;
-
-static bool semantic_is_method_like(NodeKind k) {
-    return k == NODE_METHOD_DECL || k == NODE_CONSTRUCTOR ||
-           k == NODE_DESTRUCTOR || k == NODE_OP_OVERLOAD;
-}
-
-static const char *semantic_op_mangle(const char *op) {
-    if (!op) return "op";
-    if (!strcmp(op, "+")) return "add";
-    if (!strcmp(op, "-")) return "sub";
-    if (!strcmp(op, "*")) return "mul";
-    if (!strcmp(op, "/")) return "div";
-    if (!strcmp(op, "%")) return "mod";
-    if (!strcmp(op, "==")) return "eq";
-    if (!strcmp(op, "!=")) return "neq";
-    if (!strcmp(op, "<")) return "lt";
-    if (!strcmp(op, ">")) return "gt";
-    if (!strcmp(op, "<=")) return "le";
-    if (!strcmp(op, ">=")) return "ge";
-    return "op";
-}
-
- 
- 
- 
- 
- 
- 
-static const char *find_enum_for_member(SymTable *st, const char *member);
-
- 
- 
- 
 static bool types_compatible(const char *a, const char *b) {
-    if (!a || !b) return true;           
+    if (!a || !b) return true;
+    a = canonical_type(a);
+    b = canonical_type(b);
     if (!strcmp(a, b)) return true;
-     
+
     if ((!strcmp(a,"int")   && !strcmp(b,"int64")) ||
         (!strcmp(a,"int64") && !strcmp(b,"int"))   ||
         (!strcmp(a,"int")   && !strcmp(b,"float")) ||
@@ -97,73 +56,44 @@ static bool types_compatible(const char *a, const char *b) {
         (!strcmp(a,"byte")  && !strcmp(b,"int"))   ||
         (!strcmp(a,"int")   && !strcmp(b,"byte")))
         return true;
-     
-    if ((!strcmp(a,"id") && !strcmp(b,"str")) ||
-        (!strcmp(a,"str") && !strcmp(b,"id")))
-        return true;
-     
+
     if ((!strcmp(a,"str") && !strcmp(b,"ptr")) ||
-        (!strcmp(a,"id")  && !strcmp(b,"ptr")) ||
-        (!strcmp(a,"ptr") && !strcmp(b,"str")) ||
-        (!strcmp(a,"ptr") && !strcmp(b,"id")))
+        (!strcmp(a,"ptr") && !strcmp(b,"str")))
         return true;
-     
-    {
-        bool a_is_builtin = !strcmp(a,"int") || !strcmp(a,"int64") ||
-                            !strcmp(a,"float") || !strcmp(a,"byte") ||
-                            !strcmp(a,"bool") || !strcmp(a,"void") ||
-                            !strcmp(a,"str") || !strcmp(a,"id") ||
-                            !strcmp(a,"ptr") || !strcmp(a,"auto") ||
-                            !strcmp(a,"type") || !strcmp(a,"ip") ||
-                            !strcmp(a,"cor") || !strcmp(a,"msg") ||
-                            !strcmp(a,"lib");
-        bool b_is_builtin = !strcmp(b,"int") || !strcmp(b,"int64") ||
-                            !strcmp(b,"float") || !strcmp(b,"byte") ||
-                            !strcmp(b,"bool") || !strcmp(b,"void") ||
-                            !strcmp(b,"str") || !strcmp(b,"id") ||
-                            !strcmp(b,"ptr") || !strcmp(b,"auto") ||
-                            !strcmp(b,"type") || !strcmp(b,"ip") ||
-                            !strcmp(b,"cor") || !strcmp(b,"msg") ||
-                            !strcmp(b,"lib");
-         
- 
-        if (!a_is_builtin && !strcmp(b, "int")) return true;
-        if (!b_is_builtin && !strcmp(a, "int")) return true;
-    }
+
     return false;
 }
+static bool is_numeric_type(const char *actual) {
+    if (!actual) return false;
 
- 
+    actual = canonical_type(actual);
+
+    return !strcmp(actual, "byte") ||
+           !strcmp(actual, "int") ||
+           !strcmp(actual, "int64");
+}
+
 static const char *infer_type(SymTable *st, ASTNode *n) {
     if (!n) return "void";
     switch (n->kind) {
     case NODE_LITERAL_INT:   return "int";
-    case NODE_LITERAL_FLOAT: return "float";
     case NODE_LITERAL_STR:   return "str";
     case NODE_LITERAL_BOOL:  return "bool";
-    case NODE_LITERAL_IP:    return "ip";
-    case NODE_LITERAL_COR:   return "cor";
-    case NODE_FSTRING:       return "str";
     case NODE_IDENT: {
         Symbol *s = sym_find(st, n->sval ? n->sval : "");
         if (s) return s->type;
-         
- 
- 
-        const char *ety = find_enum_for_member(st, n->sval ? n->sval : "");
-        if (ety) return ety;
         return "auto";
     }
     case NODE_EXPR_BINOP: {
         const char *lt = infer_type(st, n->children.count > 0 ? n->children.items[0] : NULL);
         const char *rt = infer_type(st, n->children.count > 1 ? n->children.items[1] : NULL);
-         
+
         const char *op = n->op ? n->op : "";
         if (!strcmp(op,"==") || !strcmp(op,"!=") || !strcmp(op,"<") ||
             !strcmp(op,">")  || !strcmp(op,"<=") || !strcmp(op,">=") ||
             !strcmp(op,"&&") || !strcmp(op,"||") || !strcmp(op,"in"))
             return "bool";
-         
+
         if (!strcmp(lt,"float") || !strcmp(rt,"float")) return "float";
         if (!strcmp(lt,"int64") || !strcmp(rt,"int64")) return "int64";
         return lt;
@@ -178,214 +108,45 @@ static const char *infer_type(SymTable *st, ASTNode *n) {
     }
 }
 
- 
- 
- 
-static bool validate_cor_key(const char *key, int line) {
-    if (!key || !*key) {
-        lu_warn(line, "empty cor/ key");
-        return false;
-    }
-     
-    char buf[512];
-    strncpy(buf, key, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
-    char *tok = strtok(buf, ",");
-    int count = 0;
-    while (tok) {
-        while (*tok == ' ') tok++;
-        char *end;
-        strtol(tok, &end, 10);
-        while (*end == ' ') end++;
-        if (*end != '\0') {
-            lu_warn(line, "cor/ key contains non-integer value '%s'", tok);
-            return false;
-        }
-        count++;
-        tok = strtok(NULL, ",");
-    }
-    if (count < 1) {
-        lu_warn(line, "cor/ key has no values");
-        return false;
-    }
-    return true;
-}
-
- 
- 
- 
- 
- 
- 
-static const char *find_enum_for_member(SymTable *st, const char *member) {
-     
- 
- 
- 
- 
-    static char enum_buf[128];
-    for (int i = 0; i < st->count; i++) {
-        Symbol *s = &st->entries[i];
-        if (!s->is_const) continue;
-         
-        const char *underscore = strchr(s->name, '_');
-        if (!underscore || underscore == s->name) continue;
-        if (!strcmp(underscore + 1, member)) {
-            size_t elen = (size_t)(underscore - s->name);
-            if (elen >= sizeof(enum_buf)) elen = sizeof(enum_buf) - 1;
-            memcpy(enum_buf, s->name, elen);
-            enum_buf[elen] = '\0';
-             
- 
-            for (int j = 0; j < st->count; j++) {
-                if (!strcmp(st->entries[j].name, enum_buf) &&
-                    !strcmp(st->entries[j].type, "type")) {
-                    return enum_buf;
-                }
-            }
-        }
-    }
-    return NULL;
-}
-
- 
- 
- 
- 
-static void first_pass(ASTNode *node, SymTable *st, BlockRegistry *br) {
+static void first_pass(ASTNode *node, SymTable *st) {
     if (!node) return;
-    switch (node->kind) {
-    case NODE_SERVER_DECL: case NODE_SEND: case NODE_RECV:
-    case NODE_BCAST: case NODE_ROUTE: case NODE_INQ:
-        lu_error(node->line, "network stubs were removed; use a real networking library via #include");
-        break;
-    default: break;
+    if (node->kind == NODE_STRUCT_DECL && node->sval && !sym_find(st, node->sval)) {
+        sym_add(st, node->sval, "type", -1, false, false, true, node->line);
     }
-    if (node->kind == NODE_BLOCK) {
-         
-        BlockInfo *bi = breg_get_or_create(br, node->block_n);
-         
-        for (int i = 0; i < node->children.count; i++) {
-            ASTNode *c = node->children.items[i];
-            if (c->kind == NODE_PR && !bi->has_pr && c->children.count > 0) {
-                ASTNode *e = c->children.items[0];
-                if (e->sval) strncpy(bi->pr_expr, e->sval, 255);
-                bi->has_pr = true;
-            }
-            if (c->kind == NODE_TO && !bi->has_to && c->children.count > 0) {
-                ASTNode *inner = c->children.items[0];
-                 
-                if (inner->kind == NODE_LITERAL_STR && inner->sval)
-                    strncpy(bi->to_answer, inner->sval, 255);
-                bi->has_to = true;
-            }
-        }
-         
-        char qname[32];
-        snprintf(qname, sizeof(qname), "_q%d", node->block_n);
-        if (!sym_find(st, qname))
-            sym_add(st, qname, "void", -1, false, true, false, node->line);
-    }
-    if (semantic_is_class_like(node->kind)) {
-        const char *cn = node->sval ? node->sval : "LuClass";
-        if (!sym_find(st, cn))
-            sym_add(st, cn, "type", -1, false, false, true, node->line);
-        for (int i = 0; i < node->children.count; i++) {
-            ASTNode *m = node->children.items[i];
-            char fname[256];
-            if (m->kind == NODE_METHOD_DECL) {
-                snprintf(fname, sizeof(fname), "%s_%s", cn, m->sval ? m->sval : "method");
-                if (!sym_find(st, fname))
-                    sym_add(st, fname, m->type_name ? m->type_name : "void", -1, false, true, false, m->line);
-            } else if (m->kind == NODE_CONSTRUCTOR) {
-                snprintf(fname, sizeof(fname), "%s_init", cn);
-                if (!sym_find(st, fname)) sym_add(st, fname, "void", -1, false, true, false, m->line);
-            } else if (m->kind == NODE_DESTRUCTOR) {
-                snprintf(fname, sizeof(fname), "%s_deinit", cn);
-                if (!sym_find(st, fname)) sym_add(st, fname, "void", -1, false, true, false, m->line);
-            } else if (m->kind == NODE_OP_OVERLOAD) {
-                snprintf(fname, sizeof(fname), "%s_op_%s", cn, semantic_op_mangle(m->op));
-                if (!sym_find(st, fname))
-                    sym_add(st, fname, m->type_name ? m->type_name : "void", -1, false, true, false, m->line);
-            }
-        }
-    }
-    if (node->kind == NODE_FUNC_DECL || node->kind == NODE_ASYNC_FUNC) {
+    if (node->kind == NODE_FUNC_DECL) {
         if (node->sval && !sym_find(st, node->sval))
             sym_add(st, node->sval, node->type_name ? node->type_name : "void",
                     -1, false, true, false, node->line);
     }
-    if (node->kind == NODE_CHAN_DECL && node->sval) {
-         
-        if (!sym_find(st, node->sval))
-            sym_add(st, node->sval, "chan", -1, true, false, false, node->line);
-    }
-    if (node->kind == NODE_DEF_CONST && node->sval) {
-        if (!sym_find(st, node->sval))
-            sym_add(st, node->sval, "int", -1, false, false, true, node->line);
-    }
-    if (node->kind == NODE_ENUM_DECL && node->sval) {
-        if (!sym_find(st, node->sval))
-            sym_add(st, node->sval, "type", -1, false, false, true, node->line);
-        for (int i = 0; i < node->children.count; i++) {
-            ASTNode *m = node->children.items[i];
-            if (!m || !m->sval) continue;
-             
- 
- 
-            if (!sym_find(st, m->sval))
-                sym_add(st, m->sval, node->sval, -1, false, false, true, m->line);
-            char prefixed[256];
-            snprintf(prefixed, sizeof(prefixed), "%s_%s", node->sval, m->sval);
-            if (!sym_find(st, prefixed))
-                sym_add(st, prefixed, "int", -1, false, false, true, m->line);
-        }
-    }
     for (int i = 0; i < node->children.count; i++)
-        first_pass(node->children.items[i], st, br);
+        first_pass(node->children.items[i], st);
 }
 
- 
- 
- 
-static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope) {
+static void check_node(ASTNode *node, SymTable *st, int scope) {
     if (!node) return;
 
     switch (node->kind) {
 
     case NODE_VAR_DECL:
         if (node->sval) {
-             
+
             if (sym_find_in_scope(st, node->sval, scope))
                 lu_warn(node->line, "variable '%s' already declared in this scope (line %d)",
                         node->sval,
                         sym_find_in_scope(st, node->sval, scope)->decl_line);
-             
- 
- 
- 
-            const char *eff_type = node->type_name;
+
             const char *inferred = NULL;
             if (node->children.count > 0) {
                 ASTNode *init = node->children.items[0];
-                if (init->kind != NODE_LITERAL_INT) {  
+                if (init->kind != NODE_LITERAL_INT) {
                     inferred = infer_type(st, init);
                 }
             }
-            if (eff_type && !strcmp(eff_type, "auto")) {
-                 
-                if (inferred && strcmp(inferred, "auto") != 0 && strcmp(inferred, "void") != 0)
-                    eff_type = inferred;
-                else
-                    eff_type = "int";  
-            }
-            sym_add(st, node->sval, eff_type, scope, false, false, false, node->line);
-             
-            if (node->children.count > 0 && node->type_name &&
-                strcmp(node->type_name, "auto") != 0) {
+            sym_add(st, node->sval, node->type_name, scope, false, false, false, node->line);
+
+            if (node->children.count > 0 && node->type_name) {
                 ASTNode *init = node->children.items[0];
                 if (init->kind != NODE_LITERAL_INT) {
-                    if (!inferred) inferred = infer_type(st, init);
                     if (!types_compatible(node->type_name, inferred) &&
                         strcmp(inferred, "auto") != 0)
                         lu_warn(node->line,
@@ -405,55 +166,31 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
         }
         break;
 
-    case NODE_CLASS_DECL:
-    case NODE_INTERFACE_DECL:
-    case NODE_IMPL_DECL:
-    case NODE_TEMPLATE_DECL:
     case NODE_STRUCT_DECL: {
-        const char *cn = node->sval ? node->sval : "LuClass";
-        int class_scope = node->line;
-        if (!sym_find(st, cn))
-            sym_add(st, cn, "type", -1, false, false, true, node->line);
+        int struct_scope = node->line;
         for (int i = 0; i < node->children.count; i++) {
             ASTNode *c = node->children.items[i];
             if (c->kind == NODE_VAR_DECL && c->sval) {
-                sym_add(st, c->sval, c->type_name, class_scope, false, false, false, c->line);
-            } else if (semantic_is_method_like(c->kind)) {
-                int method_scope = c->line;
-                sym_add(st, "this", cn, method_scope, true, false, false, c->line);
-                for (int j = 0; j < c->children.count; j++) {
-                    ASTNode *p = c->children.items[j];
-                    if (p->kind == NODE_VAR_DECL && p->sval)
-                        sym_add(st, p->sval, p->type_name, method_scope, false, false, false, p->line);
-                    else if (p->kind == NODE_PROGRAM)
-                        check_node(p, st, br, method_scope);
-                }
+                sym_add(st, c->sval, c->type_name, struct_scope, false, false, false, c->line);
             }
         }
         return;
     }
 
     case NODE_FUNC_DECL:
-    case NODE_ASYNC_FUNC:
-         
+
         if (node->children.count > 0) {
-             
+
             for (int i = 0; i < node->children.count; i++) {
                 ASTNode *c = node->children.items[i];
                 if (c->kind == NODE_VAR_DECL && c->sval)
                     sym_add(st, c->sval, c->type_name, node->line, false, false, false, c->line);
             }
-             
+
             ASTNode *body = node->children.items[node->children.count - 1];
             if (body->kind == NODE_PROGRAM)
-                check_node(body, st, br, node->line);
+                check_node(body, st, node->line);
         }
-        return;  
-
-    case NODE_BLOCK:
-         
-        for (int i = 0; i < node->children.count; i++)
-            check_node(node->children.items[i], st, br, node->block_n);
         return;
 
     case NODE_FUNC_CALL:
@@ -464,99 +201,25 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
                     ASTNode *arg = node->children.items[i];
                     const char *actual = infer_type(st, arg);
                     const char *expected = fn->params[i];
-                    bool numeric = !strcmp(actual, "int") || !strcmp(actual, "int64") ||
-                                   !strcmp(actual, "byte");
-                    bool null_arg = arg->kind == NODE_LITERAL_INT && arg->sval &&
-                                    !strcmp(arg->sval, "null");
+                    bool numeric = is_numeric_type(actual);
                     bool valid = !strcmp(actual, expected) ||
                         (!strcmp(expected, "float") && numeric) ||
-                        (!strcmp(expected, "int") && numeric) ||
-                        (!strcmp(expected, "Tensor") && null_arg);
+                        (!strcmp(expected, "int") && numeric);
                     if (!valid && strcmp(actual, "auto"))
                         lu_error(node->line, "'%s' argument %d expects %s, got %s",
                                  fn->name, i + 1, expected, actual);
                 }
             }
-            if (!strcmp(node->sval, "lu_send") || !strcmp(node->sval, "lu_recv") ||
-                !strcmp(node->sval, "lu_broadcast") || !strcmp(node->sval, "lu_route") ||
-                !strcmp(node->sval, "lu_inq") || !strcmp(node->sval, "lu_server_new")) {
-                lu_error(node->line, "network stubs were removed; use a real networking library via #include");
-                break;
-            }
-            const char *dot = strchr(node->sval, '.');
-            if (dot && dot != node->sval && dot[1]) {
-                char obj[128];
-                char method[128];
-                size_t obj_len = (size_t)(dot - node->sval);
-                if (obj_len >= sizeof(obj)) obj_len = sizeof(obj) - 1;
-                memcpy(obj, node->sval, obj_len);
-                obj[obj_len] = '\0';
-                snprintf(method, sizeof(method), "%s", dot + 1);
-                Symbol *os = sym_find(st, obj);
-                 
- 
-                if (!os && !strcmp(obj, "super")) {
-                     
-                } else if (!os) {
-                    lu_warn(node->line, "method call on undeclared object '%s'", obj);
-                    g_parse_error_count++;
-                } else {
-                     
- 
- 
-                    bool is_builtin_generic =
-                        !strncmp(os->type, "Vector<", 7) ||
-                        !strncmp(os->type, "Unique<", 7) ||
-                        !strncmp(os->type, "Shared<", 7);
-                    if (!is_builtin_generic) {
-                         
-                        char lowered[256];
-                        snprintf(lowered, sizeof(lowered), "%s_%s", os->type, method);
-                        if (!sym_find(st, lowered)) {
-                             
- 
- 
- 
-                            bool found_inherited = false;
-                            int mlen = (int)strlen(method);
-                            for (int i = 0; i < st->count; i++) {
-                                Symbol *s = &st->entries[i];
-                                if (!s->is_func) continue;
-                                int nlen = (int)strlen(s->name);
-                                if (nlen <= mlen + 1) continue;
-                                 
-                                if (s->name[nlen - mlen - 1] == '_' &&
-                                    !strcmp(s->name + nlen - mlen, method)) {
-                                     
- 
- 
-                                    found_inherited = true;
-                                    break;
-                                }
-                            }
-                            if (!found_inherited)
-                                lu_warn(node->line, "method '%s' not found for type '%s'", method, os->type);
-                        }
-                    }
-                }
-            } else if (strncmp(node->sval, "lu_", 3)  != 0 &&
-                       strncmp(node->sval, "__lu_", 5) != 0 &&
-                       strncmp(node->sval, "_q", 2)    != 0) {
-                if (!is_backend_builtin(node->sval) && !sym_find(st, node->sval)) {
-                    lu_warn(node->line, "call to undeclared function '%s'", node->sval);
-                     
- 
- 
-                    if (!g_has_c_headers)
-                        g_parse_error_count++;
-                }
+            if (!is_backend_builtin(node->sval) && !sym_find(st, node->sval)) {
+                lu_warn(node->line, "call to undeclared function '%s'", node->sval);
+                g_parse_error_count++;
             }
         }
         break;
 
     case NODE_IDENT:
         if (node->sval &&
-            node->sval[0] != '_' &&            
+            node->sval[0] != '_' &&
             strncmp(node->sval, "__lu_", 5) != 0) {
             char base[128];
             const char *cut = strpbrk(node->sval, ".[");
@@ -570,9 +233,8 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
             }
             if (!sym_find(st, base)) {
                 lu_warn(node->line, "use of undeclared identifier '%s'", node->sval);
-                 
-                if (!g_has_c_headers)
-                    g_parse_error_count++;
+
+                g_parse_error_count++;
             }
         }
         break;
@@ -580,7 +242,7 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
     case NODE_SET: {
         if (node->sval) {
             if (strchr(node->sval, '[') || strchr(node->sval, '.') || strstr(node->sval, "->"))
-                break;  
+                break;
             Symbol *s = sym_find(st, node->sval);
             if (!s) {
                 lu_warn(node->line, "assignment to undeclared variable '%s'", node->sval);
@@ -592,7 +254,7 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
                 if (!types_compatible(s->type, inferred) &&
                     strcmp(inferred, "auto") != 0)
                     lu_warn(node->line,
-                        "type mismatch in Set/: '%s' is '%s', assigned '%s'",
+                        "type mismatch in set: '%s' is '%s', assigned '%s'",
                         node->sval, s->type, inferred);
             }
         }
@@ -605,55 +267,19 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
             if (arg->kind == NODE_IDENT && arg->sval) {
                 Symbol *s = sym_find(st, arg->sval);
                 if (s && !s->is_ptr)
-                    lu_warn(node->line, "Free/ on non-pointer '%s'", arg->sval);
+                    lu_warn(node->line, "Del on non-pointer '%s'", arg->sval);
                 if (!s)
-                    lu_warn(node->line, "Free/ on undeclared '%s'", arg->sval);
+                    lu_warn(node->line, "Del on undeclared '%s'", arg->sval);
             }
-        }
-        break;
-
-    case NODE_LITERAL_COR:
-        validate_cor_key(node->sval, node->line);
-        break;
-
-    case NODE_SERVER_DECL:
-         
-        if (node->sval) {
-            const char *cp = strstr(node->sval, "cor/");
-            if (!cp) cp = strstr(node->sval, "cor:{");
-            if (!cp)
-                lu_warn(node->line,
-                    "Server #q%d declared without a cor/ key (verification disabled)",
-                    node->block_n);
-        }
-        break;
-
-    case NODE_LINREF:
-         
-        if (node->sval && br) {
-             
-             
-            bool found = false;
-            for (int i = 0; i < br->count; i++) {
-                if (br->entries[i].has_pr &&
-                    strstr(br->entries[i].pr_expr, node->sval))
-                    found = true;
-            }
-            if (!found && br->count > 0)
-                lu_warn(node->line,
-                    "Lin reference to '%s' - no block with matching Pr/ found",
-                    node->sval);
         }
         break;
 
     case NODE_RETURN:
-         
+
         break;
 
     case NODE_LOOP_EACH: {
-         
- 
- 
+
         if (node->children.count > 0) {
             ASTNode *item = node->children.items[0];
             if (item && item->kind == NODE_IDENT && item->sval) {
@@ -667,97 +293,12 @@ static void check_node(ASTNode *node, SymTable *st, BlockRegistry *br, int scope
         break;
     }
 
-     
     for (int i = 0; i < node->children.count; i++)
-        check_node(node->children.items[i], st, br, scope);
+        check_node(node->children.items[i], st, scope);
 }
 
- 
- 
- 
 bool semantic_check(ASTNode *root, SymTable *st) {
     check_library_usage(root);
-     
-    sym_add(st, "malloc",   "ptr",  -1, true,  true,  false, 0);
-    sym_add(st, "calloc",   "ptr",  -1, true,  true,  false, 0);
-    sym_add(st, "realloc",  "ptr",  -1, true,  true,  false, 0);
-    sym_add(st, "free",     "void", -1, false, true,  false, 0);
-    sym_add(st, "memset",   "void", -1, false, true,  false, 0);
-    sym_add(st, "memcpy",   "void", -1, false, true,  false, 0);
-    sym_add(st, "printf",   "int",  -1, false, true,  false, 0);
-    sym_add(st, "fprintf",  "int",  -1, false, true,  false, 0);
-    sym_add(st, "snprintf", "int",  -1, false, true,  false, 0);
-    sym_add(st, "strlen",   "int",  -1, false, true,  false, 0);
-    sym_add(st, "strcmp",   "int",  -1, false, true,  false, 0);
-    sym_add(st, "strcpy",   "str",  -1, false, true,  false, 0);
-    sym_add(st, "strncpy",  "str",  -1, false, true,  false, 0);
-    sym_add(st, "strcat",   "str",  -1, false, true,  false, 0);
-    sym_add(st, "strdup",   "str",  -1, false, true,  false, 0);
-    sym_add(st, "atoi",     "int",  -1, false, true,  false, 0);
-    sym_add(st, "atoll",    "int64",-1, false, true,  false, 0);
-    sym_add(st, "atof",     "float",-1, false, true,  false, 0);
-    sym_add(st, "exit",     "void", -1, false, true,  false, 0);
-     
-    sym_add(st, "stderr",   "ptr",  -1, true,  false, false, 0);
-    sym_add(st, "stdin",    "ptr",  -1, true,  false, false, 0);
-    sym_add(st, "stdout",   "ptr",  -1, true,  false, false, 0);
-    sym_add(st, "__luc_argc", "int", -1, false, false, false, 0);
-    sym_add(st, "__luc_argv", "str", -1, false, false, false, 0);
-    sym_add(st, "LUC_FPRINTF", "int", -1, false, true, false, 0);
-    sym_add(st, "luc_fopen",   "ptr", -1, true,  true, false, 0);
-    sym_add(st, "luc_fread",   "int", -1, false, true, false, 0);
-    sym_add(st, "luc_fclose",  "void",-1, false, true, false, 0);
-    sym_add(st, "lu_self_lex_cast",     "int",  -1, false, true, false, 0);
-    sym_add(st, "lu_self_codegen_cast", "void", -1, false, true, false, 0);
-     
-    sym_add(st, "lu_log",        "void", -1, false, true, false, 0);
-    sym_add(st, "lu_throw",      "void", -1, false, true, false, 0);
-    sym_add(st, "lu_assert",     "void", -1, false, true, false, 0);
-    sym_add(st, "lu_user_new",   "auto", -1, false, true, false, 0);
-    sym_add(st, "lu_spawn",      "void", -1, false, true, false, 0);
-    sym_add(st, "lu_chan_new",   "ptr",  -1, true,  true, false, 0);
-    sym_add(st, "lu_chan_send",      "void", -1, false, true, false, 0);
-    sym_add(st, "lu_chan_send_safe", "void", -1, false, true, false, 0);
-    sym_add(st, "lu_chan_recv",  "ptr",  -1, true,  true, false, 0);
-    sym_add(st, "lu_event_new",  "ptr",  -1, true,  true, false, 0);
-    sym_add(st, "lu_event_emit", "void", -1, false, true, false, 0);
-    sym_add(st, "lu_event_on",   "void", -1, false, true, false, 0);
-    sym_add(st, "lu_parse_ip",   "ip",   -1, false, true, false, 0);
-    sym_add(st, "lu_make_cor",   "cor",  -1, false, true, false, 0);
-    sym_add(st, "lu_print_int",  "void", -1, false, true, false, 0);
-    sym_add(st, "lu_print_float","void", -1, false, true, false, 0);
-    sym_add(st, "lu_print_str",  "void", -1, false, true, false, 0);
-    sym_add(st, "lu_print_bool", "void", -1, false, true, false, 0);
-    sym_add(st, "__lu_trace",      "void", -1, false, true, false, 0);
-    sym_add(st, "__lu_breakpoint", "void", -1, false, true, false, 0);
-    sym_add(st, "__lu_watch",      "void", -1, false, true, false, 0);
-
-     
-    sym_add(st, "sqrt",  "float", -1, false, true, false, 0);
-    sym_add(st, "pow",   "float", -1, false, true, false, 0);
-    sym_add(st, "sin",   "float", -1, false, true, false, 0);
-    sym_add(st, "cos",   "float", -1, false, true, false, 0);
-    sym_add(st, "tan",   "float", -1, false, true, false, 0);
-    sym_add(st, "abs",   "int",   -1, false, true, false, 0);
-    sym_add(st, "floor", "float", -1, false, true, false, 0);
-    sym_add(st, "ceil",  "float", -1, false, true, false, 0);
-    sym_add(st, "round", "float", -1, false, true, false, 0);
-    sym_add(st, "min",   "int",   -1, false, true, false, 0);
-    sym_add(st, "max",   "int",   -1, false, true, false, 0);
-
-     
-    sym_add(st, "len",      "int",  -1, false, true, false, 0);
-    sym_add(st, "upper",    "str",  -1, false, true, false, 0);
-    sym_add(st, "lower",    "str",  -1, false, true, false, 0);
-    sym_add(st, "contains", "bool", -1, false, true, false, 0);
-    sym_add(st, "replace",  "str",  -1, false, true, false, 0);
-    sym_add(st, "split",    "str",  -1, false, true, false, 0);
-    sym_add(st, "join",     "str",  -1, false, true, false, 0);
-
-     
-    sym_add(st, "read_file",  "str",  -1, false, true, false, 0);
-    sym_add(st, "write_file", "void", -1, false, true, false, 0);
-    sym_add(st, "input",      "str",  -1, false, true, false, 0);
 
     if (has_tensor_import(root)) {
         size_t count;
@@ -767,33 +308,9 @@ bool semantic_check(ASTNode *root, SymTable *st) {
             sym_add(st, api[i].name, api[i].result, -1, false, true, false, 0);
     }
 
-     
-    sym_add(st, "range", "ptr", -1, true, true, false, 0);
-     
-    sym_add(st, "ERR_COR",  "int", -1, false, false, true, 0);
-    sym_add(st, "ERR_IP",   "int", -1, false, false, true, 0);
-    sym_add(st, "ERR_MEM",  "int", -1, false, false, true, 0);
-    sym_add(st, "ERR_MSG",  "int", -1, false, false, true, 0);
-    sym_add(st, "ERR_AUTH", "int", -1, false, false, true, 0);
+    first_pass(root, st);
 
-    BlockRegistry br = {0};
+    check_node(root, st, -1);
 
-     
- 
-    g_has_c_headers = false;
-    for (int i = 0; i < root->children.count; i++) {
-        ASTNode *n = root->children.items[i];
-        if ((n->kind == NODE_IMPORT || n->kind == NODE_INCLUDE) && n->sval &&
-            !is_tensor_import(n) &&
-            (n->sval[0] == '<' || n->sval[0] == '"'))
-            g_has_c_headers = true;
-    }
-
-     
-    first_pass(root, st, &br);
-
-     
-    check_node(root, st, &br, -1);
-
-    return true;  
+    return true;
 }

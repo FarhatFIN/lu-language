@@ -1,12 +1,11 @@
 #include "lu.h"
-#include <stdarg.h>
+#include <limits.h>
 
 static char cur(Lexer *l) {
     return (l->pos < l->len) ? l->src[l->pos] : '\0';
 }
 static char peek(Lexer *l, int off) {
-    int p = l->pos + off;
-    return (p < l->len) ? l->src[p] : '\0';
+    return (off >= 0 && off < l->len - l->pos) ? l->src[l->pos + off] : '\0';
 }
 static void advance(Lexer *l) {
     if (l->pos < l->len) {
@@ -17,7 +16,7 @@ static void advance(Lexer *l) {
 }
 static bool starts_with(Lexer *l, const char *s) {
     int len = strlen(s);
-    if (l->pos + len > l->len) return false;
+    if (len > l->len - l->pos) return false;
     return strncmp(l->src + l->pos, s, len) == 0;
 }
 static void skip_spaces(Lexer *l) {
@@ -27,7 +26,6 @@ static void skip_line(Lexer *l) {
     while (cur(l) && cur(l) != '\n') advance(l);
 }
 
- 
 typedef struct { Token *data; int count; int cap; } TokList;
 static void tl_add(TokList *tl, Token t) {
     if (tl->count == tl->cap) {
@@ -43,9 +41,6 @@ static Token make_tok(TokenType type, const char *val, int line, int col) {
     return t;
 }
 
-
-
- 
 static char *read_word(Lexer *l) {
     int start = l->pos;
     while (cur(l) && (isalnum((unsigned char)cur(l)) || cur(l) == '_' || cur(l) == '.'))
@@ -58,200 +53,48 @@ static char *read_word(Lexer *l) {
     return w;
 }
 
- 
-static char *read_string(Lexer *l) {
-    char buf[4096];
-    int bi = 0;
-    bool triple = false;
-    bool guillemet = false;
-    bool single = false;
+static Token source_string(Lexer *l);
 
-     
-    if (cur(l) == '"' && peek(l, 1) == '"' && peek(l, 2) == '"') {
-        triple = true;
-        advance(l); advance(l); advance(l);
-    } else if ((unsigned char)cur(l) == 0xC2 && (unsigned char)peek(l, 1) == 0xAB) {
-        guillemet = true;  
-        advance(l); advance(l);
-    } else if (cur(l) == '\'') {
-        single = true;
-        advance(l);
-    } else if (cur(l) == '"') {
-        advance(l);
-    }
-
-    while (cur(l)) {
-        if (triple && cur(l) == '"' && peek(l, 1) == '"' && peek(l, 2) == '"') {
-            advance(l); advance(l); advance(l);
-            break;
-        }
-        if (guillemet && (unsigned char)cur(l) == 0xC2 && (unsigned char)peek(l, 1) == 0xBB) {
-            advance(l); advance(l);  
-            break;
-        }
-        if (single && cur(l) == '\'') {
-            advance(l);
-            break;
-        }
-        if (!triple && !guillemet && !single && cur(l) == '"') {
-            advance(l);
-            break;
-        }
-
-        if (cur(l) == '\\') {
-            advance(l);
-            char e = cur(l);
-            if (e) advance(l);
-            switch (e) {
-                case 'n':  buf[bi++] = '\n'; break;
-                case 't':  buf[bi++] = '\t'; break;
-                case 'r':  buf[bi++] = '\r'; break;
-                case '\\': buf[bi++] = '\\'; break;
-                case '"':  buf[bi++] = '"'; break;
-                case '\'': buf[bi++] = '\''; break;
-                case '0':  buf[bi++] = '\0'; break;
-                default:
-                    buf[bi++] = '\\';
-                    if (e) buf[bi++] = e;
-                    break;
-            }
-        } else {
-            buf[bi++] = cur(l);
-            advance(l);
-        }
-        if (bi >= (int)sizeof(buf) - 8) break;
-    }
-    buf[bi] = '\0';
-    return lu_strdup(buf);
-}
-
- 
+/* The frontend emits decimal integers after validating source literals. */
 static Token read_number(Lexer *l) {
-    int start = l->pos; int line = l->line; int col = l->col;
-    bool is_float = false;
-
-    if (cur(l) == '0' && (peek(l, 1) == 'x' || peek(l, 1) == 'X')) {
-        advance(l); advance(l);
-        while (cur(l) && isxdigit((unsigned char)cur(l))) advance(l);
-    } else if (cur(l) == '0' && (peek(l, 1) == 'b' || peek(l, 1) == 'B')) {
-        advance(l); advance(l);
-        while (cur(l) == '0' || cur(l) == '1') advance(l);
-    } else if (cur(l) == '0' && (peek(l, 1) == 'o' || peek(l, 1) == 'O')) {
-        advance(l); advance(l);
-        while (cur(l) >= '0' && cur(l) <= '7') advance(l);
-    } else {
-        bool seen_dot = false;
-        while (cur(l) && (isdigit((unsigned char)cur(l)) || cur(l) == '.')) {
-            if (cur(l) == '.') {
-                 
- 
-                if (seen_dot || !isdigit((unsigned char)peek(l, 1))) break;
-                seen_dot = true; is_float = true;
-            }
-            advance(l);
-        }
-         
-        if ((cur(l) == 'e' || cur(l) == 'E') &&
-            (isdigit((unsigned char)peek(l, 1)) ||
-             ((peek(l, 1) == '+' || peek(l, 1) == '-') && isdigit((unsigned char)peek(l, 2))))) {
-            is_float = true;
-            advance(l);  
-            if (cur(l) == '+' || cur(l) == '-') advance(l);
-            while (cur(l) && isdigit((unsigned char)cur(l))) advance(l);
-        }
-    }
-
-    int len = l->pos - start;
-    char *s = malloc(len + 1);
-    if (!s) { fprintf(stderr, "out of memory\n"); exit(1); }
-    memcpy(s, l->src + start, len); s[len] = '\0';
-     
-    if (is_float && (cur(l) == 'f' || cur(l) == 'F')) advance(l);
-    Token t; t.value = s; t.line = line; t.col = col;
-    t.type = is_float ? TOK_FLOAT_LIT : TOK_INT_LIT;
-    return t;
+    int start = l->pos, col = l->col;
+    while (isdigit((unsigned char)cur(l))) advance(l);
+    size_t len = (size_t)(l->pos - start);
+    char *value = malloc(len + 1);
+    if (!value) { fprintf(stderr, "out of memory\n"); exit(1); }
+    memcpy(value, l->src + start, len);
+    value[len] = '\0';
+    return (Token){TOK_INT_LIT, value, l->line, col};
 }
 
- 
-static char *read_cor(Lexer *l) {
-    char buf[512]; int bi = 0;
-    advance(l);  
-    while (cur(l) && cur(l) != '}') {
-        if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-        advance(l);
-    }
-    if (cur(l) == '}') advance(l);
-    buf[bi] = '\0';
-    return lu_strdup(buf);
-}
-
- 
-static char *read_brace_payload(Lexer *l) {
-    char buf[512]; int bi = 0;
-    advance(l);  
-    while (cur(l) && cur(l) != '}') {
-        if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-        advance(l);
-    }
-    if (cur(l) == '}') advance(l);
-    buf[bi] = '\0';
-    return lu_strdup(buf);
-}
-
- 
-static char *read_bracket_payload(Lexer *l) {
-    char buf[256]; int bi = 0;
-    advance(l);  
-    while (cur(l) && cur(l) != ']') {
-        if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-        advance(l);
-    }
-    if (cur(l) == ']') advance(l);
-    buf[bi] = '\0';
-    return lu_strdup(buf);
-}
-
- 
- 
- 
 static TokenType keyword_type(const char *w) {
-    if (!strcmp(w, "Import"))    return TOK_IMPORT;
-    if (!strcmp(w, "User"))      return TOK_USER;
-    if (!strcmp(w, "Server"))    return TOK_SERVER;
-    if (!strcmp(w, "Module"))    return TOK_MODULE;
-    if (!strcmp(w, "Ns"))        return TOK_NS;
-    if (!strcmp(w, "Use"))       return TOK_USE_NS;
-    if (!strcmp(w, "enum"))      return TOK_ENUM;
+    if (!strcmp(w, "Alloc")) return TOK_ALLOC;
+    if (!strcmp(w, "Del")) return TOK_DEL;
+    if (!strcmp(w, "Memset")) return TOK_MEMSET;
+    if (!strcmp(w, "Memcpy")) return TOK_MEMCPY;
     if (!strcmp(w, "struct"))    return TOK_STRUCT;
-    if (!strcmp(w, "union"))     return TOK_UNION;
-    if (!strcmp(w, "tuple"))     return TOK_TUPLE;
     if (!strcmp(w, "int"))       return TOK_TYPE_INT;
     if (!strcmp(w, "int64"))     return TOK_TYPE_INT64;
     if (!strcmp(w, "float"))     return TOK_TYPE_FLOAT;
     if (!strcmp(w, "str"))       return TOK_TYPE_STR;
     if (!strcmp(w, "bool"))      return TOK_TYPE_BOOL;
     if (!strcmp(w, "byte"))      return TOK_TYPE_BYTE;
-    if (!strcmp(w, "ip"))        return TOK_TYPE_IP;
-    if (!strcmp(w, "id"))        return TOK_TYPE_ID;
-    if (!strcmp(w, "cor"))       return TOK_TYPE_COR;
-    if (!strcmp(w, "msg"))       return TOK_TYPE_MSG;
-    if (!strcmp(w, "lib"))       return TOK_TYPE_LIB;
     if (!strcmp(w, "void"))      return TOK_TYPE_VOID;
     if (!strcmp(w, "true") || !strcmp(w, "false")) return TOK_BOOL_LIT;
     return TOK_IDENT;
 }
 
- 
- 
- 
 Lexer *lexer_new(const char *src) {
     Lexer *l = calloc(1, sizeof(Lexer));
-    l->src = src; l->len = strlen(src); l->line = 1; l->col = 1;
+    if (!l) { fprintf(stderr, "out of memory\n"); exit(1); }
+    size_t len = strlen(src);
+    if (len >= INT_MAX) { fprintf(stderr, "source too large\n"); exit(1); }
+    l->src = src; l->len = (int)len; l->line = 1; l->col = 1;
     return l;
 }
 void lexer_free(Lexer *l) { free(l); }
 
-Token *lexer_tokenize(Lexer *l, int *out_count) {
+Token *lexer_tokenize_lowered(Lexer *l, int *out_count) {
     TokList tl = {0};
     while (l->pos < l->len) {
         skip_spaces(l);
@@ -260,7 +103,6 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
         int line = l->line, col = l->col;
         char c = cur(l);
 
-         
         if (c == '/' && peek(l, 1) == '/') { skip_line(l); continue; }
         if (c == '/' && peek(l, 1) == '*') {
             advance(l); advance(l);
@@ -270,148 +112,34 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             continue;
         }
 
-         
         if (c == '\n') { advance(l); tl_add(&tl, make_tok(TOK_NEWLINE, "\n", line, col)); continue; }
 
-         
-        if ((unsigned char)c == 0xC2 && (unsigned char)peek(l, 1) == 0xAB) {
-            char *s = read_string(l);
-            tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
-        }
-
-         
         if (c == '"') {
-            char *s = read_string(l);
-            tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
-        }
-
-         
-        if (c == '\'') {
-            char *s = read_string(l);
-            tl_add(&tl, make_tok(TOK_STR_LIT, s, line, col)); free(s); continue;
-        }
-
-         
-        if (c == 'f' && peek(l, 1) == '"') {
-            advance(l);  
-            char *s = read_string(l);
-             
-            char buf[4200]; snprintf(buf, sizeof(buf), "$f%s", s);
-            tl_add(&tl, make_tok(TOK_STR_LIT, buf, line, col)); free(s); continue;
-        }
-        if (c == 'f' && peek(l, 1) == '\'') {
-            advance(l);  
-            char *s = read_string(l);
-            char buf[4200]; snprintf(buf, sizeof(buf), "$f%s", s);
-            tl_add(&tl, make_tok(TOK_STR_LIT, buf, line, col)); free(s); continue;
-        }
-        if (c == 'f' && (unsigned char)peek(l, 1) == 0xC2 && (unsigned char)peek(l, 2) == 0xAB) {
-            advance(l);  
-            char *s = read_string(l);
-            char buf[4200]; snprintf(buf, sizeof(buf), "$f%s", s);
-            tl_add(&tl, make_tok(TOK_STR_LIT, buf, line, col)); free(s); continue;
-        }
-
-         
-        if (c == '$') {
-            advance(l);
-            if ((unsigned char)cur(l) == 0xC2 && (unsigned char)peek(l, 1) == 0xAB) {
-                char *s = read_string(l);
-                 
-                char buf[4096]; snprintf(buf, sizeof(buf), "$%s", s);
-                tl_add(&tl, make_tok(TOK_STR_LIT, buf, line, col)); free(s); continue;
+            Token t = source_string(l);
+            if (t.type == TOK_ERROR) {
+                lu_error(line, "%s", t.value);
+                g_parse_error_count++;
             }
+            tl_add(&tl, t);
+            continue;
         }
 
-         
         if (isdigit((unsigned char)c)) {
             Token t = read_number(l); t.line = line; t.col = col;
             tl_add(&tl, t); continue;
         }
 
-         
-        if (c == '#') {
-            advance(l);
-            if (isdigit((unsigned char)cur(l))) {
-                 
-                tl_add(&tl, make_tok(TOK_UNKNOWN, "#", line, col)); continue;
-            }
-            char *w = read_word(l);
-            if (!strcmp(w, "define")) {
-                tl_add(&tl, make_tok(TOK_DEFINE, "#define", line, col));
-            } else if (!strcmp(w, "include")) {
-                tl_add(&tl, make_tok(TOK_INCLUDE, "#include", line, col));
-            } else if (!strcmp(w, "pragma")) {
-                tl_add(&tl, make_tok(TOK_PRAGMA, "#pragma", line, col));
-            } else if (!strcmp(w, "ifdef")) {
-                tl_add(&tl, make_tok(TOK_IFDEF, "#ifdef", line, col));
-            } else if (!strcmp(w, "endif")) {
-                tl_add(&tl, make_tok(TOK_ENDIF, "#endif", line, col));
-            } else if (w[0] == 'q') {
-                 
-                int n = atoi(w + 1);
-                char nbuf[32]; snprintf(nbuf, sizeof(nbuf), "%d", n);
-                 
-                if (cur(l) == ':') {
-                    advance(l);
-                    char *end = read_word(l);
-                    if (!strcmp(end, "end"))
-                         
-                        tl_add(&tl, make_tok(TOK_BLOCK_END, nbuf, line, col));
-                    else
-                         
-                        tl_add(&tl, make_tok(TOK_BLOCK_ID, nbuf, line, col));
-                    free(end);
-                } else {
-                     
-                    tl_add(&tl, make_tok(TOK_BLOCK_ID, nbuf, line, col));
-                }
-            } else {
-                char buf[128]; snprintf(buf, sizeof(buf), "#%s", w);
-                tl_add(&tl, make_tok(TOK_IDENT, buf, line, col));
-            }
-            free(w); continue;
+        if (starts_with(l, "#include")) {
+            for (int i = 0; i < 8; i++) advance(l);
+            tl_add(&tl, make_tok(TOK_INCLUDE, "#include", line, col));
+            continue;
         }
 
-         
-        if (c == '@') {
-            advance(l);
-            char *w = read_word(l);
-            tl_add(&tl, make_tok(TOK_ANNOT, w, line, col)); free(w); continue;
-        }
-
-         
-         
-        if (c == '>' && peek(l, 1) == '>' && peek(l, 2) == '>') {
-            advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_URSHIFT, ">>>", line, col)); continue;
-        }
-        if (c == '<' && peek(l, 1) == '<' && peek(l, 2) == '=') {
-            advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_LSHIFT_EQ, "<<=", line, col)); continue;
-        }
-        if (c == '>' && peek(l, 1) == '>' && peek(l, 2) == '=') {
-            advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_RSHIFT_EQ, ">>=", line, col)); continue;
-        }
-         
         if (c == '>' && peek(l, 1) == '>') {
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_RSHIFT, ">>", line, col)); continue;
         }
-        if (c == '<' && peek(l, 1) == '-') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_LARROW, "<-", line, col)); continue;
-        }
         if (c == '<' && peek(l, 1) == '<') {
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_LSHIFT, "<<", line, col)); continue;
-        }
-        if (c == '*' && peek(l, 1) == '*') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_DSTAR, "**", line, col)); continue;
-        }
-        if (c == '+' && peek(l, 1) == '+') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_INC, "++", line, col)); continue;
-        }
-        if (c == '-' && peek(l, 1) == '-') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_DEC, "--", line, col)); continue;
         }
         if (c == '&' && peek(l, 1) == '&') {
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_AND, "&&", line, col)); continue;
@@ -432,265 +160,20 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_GE, ">=", line, col)); continue;
         }
         if (c == '-' && peek(l, 1) == '>') {
-             
- 
+
             advance(l); advance(l); tl_add(&tl, make_tok(TOK_PTR_ACCESS, "->", line, col)); continue;
         }
-         
-        if (c == '+' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_PLUS_EQ, "+=", line, col)); continue;
-        }
-        if (c == '-' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_MINUS_EQ, "-=", line, col)); continue;
-        }
-        if (c == '*' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_STAR_EQ, "*=", line, col)); continue;
-        }
-        if (c == '/' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_SLASH_EQ, "/=", line, col)); continue;
-        }
-        if (c == '%' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_PERCENT_EQ, "%=", line, col)); continue;
-        }
-        if (c == '&' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_AMP_EQ, "&=", line, col)); continue;
-        }
-        if (c == '|' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_PIPE_EQ, "|=", line, col)); continue;
-        }
-        if (c == '^' && peek(l, 1) == '=') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_CARET_EQ, "^=", line, col)); continue;
-        }
-         
-        if ((unsigned char)c == 0xE2 && (unsigned char)peek(l, 1) == 0x86 && (unsigned char)peek(l, 2) == 0x92) {
-            advance(l); advance(l); advance(l); tl_add(&tl, make_tok(TOK_ARROW, "->", line, col)); continue;
-        }
-         
-        if ((unsigned char)c == 0xE2 && (unsigned char)peek(l, 1) == 0x86 && (unsigned char)peek(l, 2) == 0x90) {
-            advance(l); advance(l); advance(l); tl_add(&tl, make_tok(TOK_LARROW, "<-", line, col)); continue;
-        }
-
-         
-        if (c == 'L' && starts_with(l, "Lu/Language")) {
-            for (int i = 0; i < 11; i++) advance(l);
-            tl_add(&tl, make_tok(TOK_LANG_DECL, "Lu/Language", line, col)); continue;
-        }
-
-         
-#define KW_SLASH(kw, tok) \
-        if (starts_with(l, kw "/")) { \
-            for (int i = 0; kw[i]; i++) { advance(l); } advance(l); \
-            tl_add(&tl, make_tok(tok, kw "/", line, col)); continue; \
-        }
-        KW_SLASH("If",     TOK_IF)
-        KW_SLASH("Elif",   TOK_ELIF)
-        KW_SLASH("Else",   TOK_ELSE)
-        KW_SLASH("Pr",     TOK_PR)
-        KW_SLASH("To",     TOK_TO)
-        KW_SLASH("Ret",    TOK_RETURN)
-        KW_SLASH("Loop",   TOK_LOOP)
-        KW_SLASH("Set",    TOK_SET)
-        KW_SLASH("Opt",    TOK_OPT)
-        KW_SLASH("Ref",    TOK_REF)
-        KW_SLASH("Deref",  TOK_DEREF)
-        KW_SLASH("Alloc",  TOK_ALLOC)
-        KW_SLASH("Free",   TOK_FREE)
-        KW_SLASH("Memset", TOK_MEMSET)
-        KW_SLASH("Memcpy", TOK_MEMCPY)
-        KW_SLASH("Try",    TOK_TRY)
-        KW_SLASH("Catch",  TOK_CATCH)
-        KW_SLASH("Finally",TOK_FINALLY)
-        KW_SLASH("Throw",  TOK_THROW)
-        KW_SLASH("Await",  TOK_AWAIT)
-        KW_SLASH("Spawn",  TOK_SPAWN)
-        KW_SLASH("Chan",   TOK_CHAN)
-        KW_SLASH("Select", TOK_SELECT)
-        KW_SLASH("Case",   TOK_CASE)
-        KW_SLASH("Default",TOK_DEFAULT)
-        KW_SLASH("Event",  TOK_EVENT)
-        KW_SLASH("On",     TOK_ON)
-        KW_SLASH("Emit",   TOK_EMIT)
-        KW_SLASH("Off",    TOK_OFF)
-        KW_SLASH("Log",    TOK_LOG)
-        KW_SLASH("Assert", TOK_ASSERT)
-        KW_SLASH("Trace",  TOK_TRACE)
-        KW_SLASH("Break",  TOK_BREAK_BP)
-        KW_SLASH("Watch",  TOK_WATCH)
-        KW_SLASH("Route",  TOK_ROUTE)
-        KW_SLASH("Send",   TOK_CHAN_SEND)
-        KW_SLASH("Recv",   TOK_CHAN_RECV)
-        KW_SLASH("Fwd",    TOK_FWD)    
-        KW_SLASH("Del",    TOK_DEL)
-#undef KW_SLASH
-
-         
-        if (starts_with(l, "Fn/")) {
-            advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_FUNC, "Fn/", line, col)); continue;
-        }
-        if (starts_with(l, "Call/")) {
-            advance(l); advance(l); advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_CALL, "Call/", line, col)); continue;
-        }
-
-         
-         
-        if (starts_with(l, "cr(")) {
-            advance(l); advance(l); advance(l);  
-            char buf[128]; int bi = 0;
-            while (cur(l) && cur(l) != ')') {
-                if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            if (cur(l) == ')') advance(l);
-            tl_add(&tl, make_tok(TOK_CR, buf, line, col)); continue;
-        }
-         
-        if (starts_with(l, "dam(")) {
-            advance(l); advance(l); advance(l); advance(l);  
-            char buf[128]; int bi = 0;
-            while (cur(l) && cur(l) != ')') {
-                if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            if (cur(l) == ')') advance(l);
-            tl_add(&tl, make_tok(TOK_DAM, buf, line, col)); continue;
-        }
-         
-        if (starts_with(l, "onl(")) {
-            advance(l); advance(l); advance(l); advance(l);  
-            char buf[128]; int bi = 0;
-            while (cur(l) && cur(l) != ')') {
-                if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            if (cur(l) == ')') advance(l);
-            tl_add(&tl, make_tok(TOK_ONL, buf, line, col)); continue;
-        }
-         
-        if (starts_with(l, "func(")) {
-            advance(l); advance(l); advance(l); advance(l); advance(l);  
-            char buf[128]; int bi = 0;
-            while (cur(l) && cur(l) != ')') {
-                if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            if (cur(l) == ')') advance(l);
-            tl_add(&tl, make_tok(TOK_FUNC_CALL, buf, line, col)); continue;
-        }
-         
- 
-         
-        if (starts_with(l, "distance") &&
-            !(isalnum((unsigned char)peek(l, 8)) || peek(l, 8) == '_' || peek(l, 8) == '.')) {
-            for (int i=0;i<8;i++) advance(l);
-            tl_add(&tl, make_tok(TOK_DIST, "distance", line, col)); continue;
-        }
-
-         
-        if (c == 'M' && peek(l, 1) == '/') {
-            advance(l); advance(l); tl_add(&tl, make_tok(TOK_MODE, "M/", line, col)); continue;
-        }
-
-         
         if (starts_with(l, "ptr/")) {
             advance(l); advance(l); advance(l); advance(l);
             tl_add(&tl, make_tok(TOK_PTR, "ptr/", line, col)); continue;
         }
 
-         
-        if (starts_with(l, "cor/")) {
-            advance(l); advance(l); advance(l); advance(l);
-            if (cur(l) == '{') {
-                char *k = read_cor(l);
-                tl_add(&tl, make_tok(TOK_COR, k, line, col)); free(k);
-            } else {
-                tl_add(&tl, make_tok(TOK_TYPE_COR, "cor", line, col));
-            }
-            continue;
-        }
-
-         
-        if (starts_with(l, "inq;")) {
-            advance(l); advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_INQ, "inq;", line, col)); continue;
-        }
-
-         
-        if (starts_with(l, "snd:mes")) {
-            for (int i = 0; i < 7; i++) advance(l);
-            tl_add(&tl, make_tok(TOK_SND_MES, "snd:mes", line, col)); continue;
-        }
-
-         
-        if (starts_with(l, "Rec/:")) {
-            advance(l); advance(l); advance(l); advance(l); advance(l);
-            tl_add(&tl, make_tok(TOK_REC, "Rec/:", line, col)); continue;
-        }
-
-         
-        if (starts_with(l, "Snd{")) {
-            advance(l); advance(l); advance(l);
-            char *p = read_brace_payload(l);
-            tl_add(&tl, make_tok(TOK_SEND, p, line, col)); free(p); continue;
-        }
-
-         
-        if (starts_with(l, "Bcast{")) {
-            for (int i = 0; i < 5; i++) advance(l);
-            char *p = read_brace_payload(l);
-            tl_add(&tl, make_tok(TOK_BCAST, p, line, col)); free(p); continue;
-        }
-
-         
-        if (starts_with(l, "Def:const")) {
-            for (int i = 0; i < 9; i++) advance(l);
-            tl_add(&tl, make_tok(TOK_DEF_CONST, "Def:const", line, col)); continue;
-        }
-        if (starts_with(l, "Def:config")) {
-            for (int i = 0; i < 10; i++) advance(l);
-            tl_add(&tl, make_tok(TOK_DEF_CONFIG, "Def:config", line, col)); continue;
-        }
-        if (starts_with(l, "Def:anw(")) {
-             
-            for (int i = 0; i < 8; i++) advance(l);  
-            char buf[256]; int bi = 0;
-            while (cur(l) && cur(l) != ')') {
-                if (bi < (int)sizeof(buf) - 1) buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            if (cur(l) == ')') advance(l);
-             
-            if (starts_with(l, "/Lin")) { for (int i = 0; i < 4; i++) advance(l); }
-            tl_add(&tl, make_tok(TOK_LINREF, buf, line, col)); continue;
-        }
-
-         
- 
-        if (starts_with(l, "/lang/")) {
-            for (int i = 0; i < 6; i++) advance(l);  
-            char buf[128]; int bi = 0;
-            while (cur(l) && cur(l) != '\n' && bi < (int)sizeof(buf) - 1) {
-                buf[bi++] = cur(l);
-                advance(l);
-            }
-            buf[bi] = '\0';
-            tl_add(&tl, make_tok(TOK_LANG_BIND, buf, line, col)); continue;
-        }
-
-         
         if (isalpha((unsigned char)c) || c == '_') {
             char *w = read_word(l);
             TokenType t = keyword_type(w);
             tl_add(&tl, make_tok(t, w, line, col)); free(w); continue;
         }
 
-         
         {
             char s[2] = {c, '\0'};
             TokenType t = TOK_UNKNOWN;
@@ -707,7 +190,6 @@ Token *lexer_tokenize(Lexer *l, int *out_count) {
                 case '!': t = TOK_BANG; break;
                 case '<': t = TOK_LT; break;
                 case '>': t = TOK_GT; break;
-                case '?': t = TOK_QUESTION; break;
                 case ':': t = TOK_COLON; break;
                 case '.': t = TOK_DOT; break;
                 case ',': t = TOK_COMMA; break;
@@ -737,26 +219,285 @@ void tokens_free(Token *toks, int count) {
 
 const char *token_type_name(TokenType t) {
     switch (t) {
-        case TOK_LANG_DECL: return "LANG_DECL";
-        case TOK_IMPORT: return "IMPORT";
-        case TOK_BLOCK_ID: return "BLOCK_ID";
         case TOK_IF: return "IF";
-        case TOK_PR: return "PR";
-        case TOK_TO: return "TO";
-        case TOK_FUNC: return "FUNC";
-        case TOK_CALL: return "CALL";
-        case TOK_RETURN: return "RETURN";
         case TOK_LOOP: return "LOOP";
-        case TOK_SERVER: return "SERVER";
-        case TOK_USER: return "USER";
-        case TOK_COR: return "COR";
-        case TOK_SEND: return "SEND";
         case TOK_IDENT: return "IDENT";
         case TOK_INT_LIT: return "INT";
         case TOK_STR_LIT: return "STR";
         case TOK_BOOL_LIT: return "BOOL";
         case TOK_PTR_ACCESS: return "PTR_ACCESS";
         case TOK_EOF: return "EOF";
-        default: return "TOK";
+        case TOK_INCLUDE: return "INCLUDE";
+        case TOK_ELSE: return "ELSE";
+        case TOK_SET: return "SET";
+        case TOK_DEL: return "DEL";
+        case TOK_PTR: return "PTR";
+        case TOK_ALLOC: return "ALLOC";
+        case TOK_MEMSET: return "MEMSET";
+        case TOK_MEMCPY: return "MEMCPY";
+        case TOK_CASE: return "CASE";
+        case TOK_STRUCT: return "STRUCT";
+        case TOK_TYPE_INT: return "TYPE_INT";
+        case TOK_TYPE_INT64: return "TYPE_INT64";
+        case TOK_TYPE_FLOAT: return "TYPE_FLOAT";
+        case TOK_TYPE_STR: return "TYPE_STR";
+        case TOK_TYPE_BOOL: return "TYPE_BOOL";
+        case TOK_TYPE_BYTE: return "TYPE_BYTE";
+        case TOK_TYPE_VOID: return "TYPE_VOID";
+        case TOK_PLUS: return "PLUS";
+        case TOK_MINUS: return "MINUS";
+        case TOK_STAR: return "STAR";
+        case TOK_SLASH: return "SLASH";
+        case TOK_PERCENT: return "PERCENT";
+        case TOK_AMP: return "AMP";
+        case TOK_PIPE: return "PIPE";
+        case TOK_CARET: return "CARET";
+        case TOK_TILDE: return "TILDE";
+        case TOK_LSHIFT: return "LSHIFT";
+        case TOK_RSHIFT: return "RSHIFT";
+        return "URSHIFT";
+        case TOK_AND: return "AND";
+        case TOK_OR: return "OR";
+        case TOK_BANG: return "BANG";
+        case TOK_EQ: return "EQ";
+        case TOK_NEQ: return "NEQ";
+        case TOK_LT: return "LT";
+        case TOK_GT: return "GT";
+        case TOK_LE: return "LE";
+        case TOK_GE: return "GE";
+        case TOK_COLON: return "COLON";
+        case TOK_ARROW: return "ARROW";
+        case TOK_ASSIGN: return "ASSIGN";
+        case TOK_DOT: return "DOT";
+        case TOK_COMMA: return "COMMA";
+        case TOK_SEMICOLON: return "SEMICOLON";
+        case TOK_LPAREN: return "LPAREN";
+        case TOK_RPAREN: return "RPAREN";
+        case TOK_LBRACE: return "LBRACE";
+        case TOK_RBRACE: return "RBRACE";
+        case TOK_LBRACKET: return "LBRACKET";
+        case TOK_RBRACKET: return "RBRACKET";
+        case TOK_NEWLINE: return "NEWLINE";
+        case TOK_UNKNOWN: return "UNKNOWN";
+        case TOK_ERROR: return "ERROR";
+        case TOK_INCL: return "INCL";
+        case TOK_VID: return "VID";
+        case TOK_VAR: return "VAR";
+        case TOK_PUB: return "PUB";
+        case TOK_FN: return "FN";
+        case TOK_WHILE: return "WHILE";
+        case TOK_FOR: return "FOR";
+        case TOK_MATCH: return "MATCH";
+        case TOK_PACK: return "PACK";
+        case TOK_RET: return "RET";
+        case TOK_BREAK: return "BREAK";
+        case TOK_CONTINUE: return "CONTINUE";
+        case TOK_IN: return "IN";
+        case TOK_PTR_SLASH: return "PTR_SLASH";
+        case TOK_DOTDOT: return "DOTDOT";
     }
+    return "UNKNOWN";
+}
+
+/* Public Lu source, before lowering. */
+typedef struct {
+    const char *word;
+    TokenType type;
+} KeywordEntry;
+static const KeywordEntry KEYWORD[] = {
+    { "incl", TOK_INCL },
+    { "vid", TOK_VID },
+    { "var", TOK_VAR },
+    { "set", TOK_SET },
+    { "pub", TOK_PUB },
+    { "fn", TOK_FN },
+    { "struct", TOK_STRUCT },
+    { "if", TOK_IF },
+    { "else", TOK_ELSE },
+    { "while", TOK_WHILE },
+    { "loop", TOK_LOOP },
+    { "for", TOK_FOR },
+    { "match", TOK_MATCH },
+    { "case", TOK_CASE },
+    { "pack", TOK_PACK },
+    { "Del", TOK_DEL },
+    { "ret", TOK_RET },
+    { "break", TOK_BREAK },
+    { "continue", TOK_CONTINUE },
+    { "in", TOK_IN },
+    { "true", TOK_BOOL_LIT },
+    { "false", TOK_BOOL_LIT }
+};
+#define NUM_KEYWORDS (int)(sizeof(KEYWORD) / sizeof(KEYWORD[0]))
+static TokenType keyword_lookup(const char *start, int length)  {
+    for (int i = 0; i < NUM_KEYWORDS; i++) {
+        if ((int)strlen(KEYWORD[i].word) == length) {
+            if (strncmp(KEYWORD[i].word, start, length) == 0) {
+                return KEYWORD[i].type;
+            }
+        }
+    }
+    return TOK_IDENT;
+}
+static bool is_letter(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+static bool is_digit(char c) {
+    return (c >= '0' && c <= '9');
+}
+static bool is_ident_start(char c) {
+    return (is_letter(c) || c == '_');
+}
+static bool is_ident_continue(char c) {
+    return (is_letter(c) || is_digit(c) || c == '_');
+}
+static Token read_ident_or_keyword(Lexer *l) {
+    int start = l->pos;
+    int line = l->line;
+    int col = l->col;
+    while (is_ident_continue(cur(l))) { advance(l); }
+    int length = l->pos - start;
+    TokenType type = keyword_lookup(l->src + start, length);
+    char *value = malloc((size_t)length + 1);
+    if (!value) { fprintf(stderr, "out of memory\n"); exit(1); }
+    memcpy(value, l->src + start, length);
+    value[length] = '\0';
+    return (Token){type, value, line, col};
+}
+
+static Token source_integer(Lexer *l) {
+    int line = l->line, col = l->col, base = 10;
+    if (cur(l) == '0') {
+        char prefix = peek(l, 1);
+        if (prefix == 'x' || prefix == 'X') base = 16;
+        if (prefix == 'b' || prefix == 'B') base = 2;
+        if (base != 10) { advance(l); advance(l); }
+    }
+    unsigned long long value = 0;
+    bool digit_seen = false;
+    while (is_ident_continue(cur(l))) {
+        char c = cur(l);
+        advance(l);
+        if (c == '_') {
+            if (!digit_seen)
+                return make_tok(TOK_ERROR, "invalid integer literal", line, col);
+            digit_seen = false;
+            continue;
+        }
+        int digit = is_digit(c) ? c - '0' : tolower((unsigned char)c) - 'a' + 10;
+        if (digit < 0 || digit >= base)
+            return make_tok(TOK_ERROR, "invalid integer literal", line, col);
+        if (value > (ULLONG_MAX - digit) / base)
+            return make_tok(TOK_ERROR, "integer literal out of range", line, col);
+        value = value * base + digit;
+        digit_seen = true;
+    }
+    if (!digit_seen) return make_tok(TOK_ERROR, "invalid integer literal", line, col);
+    char decimal[32];
+    snprintf(decimal, sizeof decimal, "%lld", (long long)value);
+    return make_tok(TOK_INT_LIT, decimal, line, col);
+}
+
+static Token source_string(Lexer *l) {
+    int line = l->line, col = l->col;
+    const char *end = cur(l) == '"' ? "\"" : "»";
+    int width = (int)strlen(end);
+    for (int i = 0; i < width; i++) advance(l);
+    size_t cap = 64, n = 0;
+    char *s = malloc(cap);
+    if (!s) { fprintf(stderr, "out of memory\n"); exit(1); }
+    while (cur(l)) {
+        if (starts_with(l, end)) {
+            for (int i = 0; i < width; i++) advance(l);
+            s[n] = '\0';
+            return (Token){TOK_STR_LIT, s, line, col};
+        }
+        char c = cur(l);
+        advance(l);
+        if (c == '\\') {
+            if (!cur(l)) break;
+            c = cur(l);
+            advance(l);
+            switch (c) {
+                case 'n': c = '\n'; break;
+                case 'r': c = '\r'; break;
+                case 't': c = '\t'; break;
+                case '0': c = '\0'; break;
+            }
+        }
+        if (n + 1 == cap) {
+            cap *= 2;
+            char *grown = realloc(s, cap);
+            if (!grown) { fprintf(stderr, "out of memory\n"); exit(1); }
+            s = grown;
+        }
+        s[n++] = c;
+    }
+    free(s);
+    return make_tok(TOK_ERROR, "unterminated string", line, col);
+}
+
+static const KeywordEntry operators[] = {
+    {"->", TOK_ARROW}, {"..", TOK_DOTDOT}, {"==", TOK_EQ}, {"!=", TOK_NEQ},
+    {"<=", TOK_LE}, {">=", TOK_GE}, {"&&", TOK_AND}, {"||", TOK_OR},
+    {"<<", TOK_LSHIFT}, {">>", TOK_RSHIFT},
+    {"+", TOK_PLUS}, {"-", TOK_MINUS}, {"*", TOK_STAR}, {"/", TOK_SLASH},
+    {"%", TOK_PERCENT}, {"<", TOK_LT}, {">", TOK_GT}, {"=", TOK_ASSIGN},
+    {"!", TOK_BANG}, {"&", TOK_AMP}, {"|", TOK_PIPE}, {"^", TOK_CARET},
+    {"(", TOK_LPAREN}, {")", TOK_RPAREN}, {"[", TOK_LBRACKET}, {"]", TOK_RBRACKET},
+    {"{", TOK_LBRACE}, {"}", TOK_RBRACE}, {",", TOK_COMMA}, {":", TOK_COLON},
+    {".", TOK_DOT}
+};
+
+static Token source_next(Lexer *l) {
+    for (;;) {
+        skip_spaces(l);
+        int line = l->line, col = l->col;
+        char c = cur(l);
+        if (!c) return make_tok(TOK_EOF, "", line, col);
+        if (c == '\n') { advance(l); continue; }
+        if (starts_with(l, "//")) { skip_line(l); continue; }
+        if (starts_with(l, "/*")) {
+            advance(l); advance(l);
+            while (cur(l) && !starts_with(l, "*/")) advance(l);
+            if (!cur(l)) return make_tok(TOK_ERROR, "unterminated block comment", line, col);
+            advance(l); advance(l);
+            continue;
+        }
+        if (is_ident_start(c)) return read_ident_or_keyword(l);
+        if (is_digit(c)) return source_integer(l);
+        if (c == '"' || starts_with(l, "«")) return source_string(l);
+        for (size_t i = 0; i < sizeof operators / sizeof operators[0]; i++) {
+            const char *op = operators[i].word;
+            if (!starts_with(l, op)) continue;
+            advance(l);
+            if (op[1]) advance(l);
+            return make_tok(operators[i].type, op, line, col);
+        }
+        char message[64];
+        snprintf(message, sizeof message, "unexpected character '%c'", c);
+        advance(l);
+        return make_tok(TOK_ERROR, message, line, col);
+    }
+}
+
+Token *lexer_tokenize(Lexer *l, int *out_count) {
+    TokList list = {0};
+    if (!l->pos && starts_with(l, "\xef\xbb\xbf")) l->pos = 3;
+    for (;;) {
+        Token t = source_next(l);
+        if (t.type == TOK_SLASH && list.count > 0) {
+            const Token *prev = &list.data[list.count - 1];
+            if (prev->type == TOK_IDENT && !strcmp(prev->value, "ptr"))
+                t.type = TOK_PTR_SLASH;
+        }
+        tl_add(&list, t);
+        if (t.type == TOK_EOF) break;
+        if (t.type == TOK_ERROR) {
+            tl_add(&list, make_tok(TOK_EOF, "", l->line, l->col));
+            break;
+        }
+    }
+    *out_count = list.count;
+    return list.data;
 }

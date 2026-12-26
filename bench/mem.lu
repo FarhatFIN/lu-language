@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn main() int {
     var p: ptr/int64 = Alloc(5000000)
@@ -11,7 +12,7 @@ fn main() int {
         set i = i - 1
         set acc = acc + p[i]
     }
-    Pr(acc)
+    out << acc << endl
     Del p
     ret 0
 }

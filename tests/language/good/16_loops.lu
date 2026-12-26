@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn main() int {
     var i: int = 0
@@ -6,18 +7,18 @@ fn main() int {
         set s = s + i
         set i = i + 1
     }
-    Pr(s)
+    out << s << endl
 
     loop 3 {
         set s = s + 1
     }
-    Pr(s)
+    out << s << endl
 
     var sum: int = 0
     for k in 0..5 {
         set sum = sum + k
     }
-    Pr(sum)
+    out << sum << endl
 
     var arr: int[3]
     set arr[0] = 2
@@ -27,7 +28,7 @@ fn main() int {
     for x in arr {
         set t = t + x
     }
-    Pr(t)
+    out << t << endl
 
     var n: int = 0
     for k in 0..10 {
@@ -39,6 +40,6 @@ fn main() int {
         }
         set n = n + 1
     }
-    Pr(n)
+    out << n << endl
     ret 0
 }

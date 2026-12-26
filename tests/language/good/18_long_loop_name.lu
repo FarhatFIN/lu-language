@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn main() int {
     var sum: int = 0
@@ -7,6 +8,6 @@ fn main() int {
         }
         set sum = sum + long_loop_variable_name
     }
-    Pr(sum)
+    out << sum << endl
     ret 0
 }

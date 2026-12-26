@@ -1,0 +1,10 @@
+incl <Uios>
+
+fn main() int {
+    var n: int = 0
+    if in.read_int_raw(&n) {
+        out << n << endl
+    }
+    out << in.read_int_raw(&n) << endl
+    ret 0
+}

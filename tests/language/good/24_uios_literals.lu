@@ -1,0 +1,10 @@
+incl <Uios>
+
+fn print(n: int) int {
+    ret n + 1
+}
+
+fn main() int {
+    out << "$foo" << " " << "$bar" << " " << print(41) << endl
+    ret 0
+}

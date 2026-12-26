@@ -16,8 +16,9 @@ cat > "$work/project/main.lu" <<'LU'
 incl <lib>
 incl <./lib.lu>
 incl <other>
+incl <Uios>
 fn main() int {
-    Pr(value())
+    out << value() << endl
     ret 0
 }
 LU
@@ -50,7 +51,7 @@ for backend in n c; do
     mv "$work/project/other.off" "$work/project/other.lu"
 done
 printf 'fn env_value() int { ret 17 }\n' > "$work/env/envlib.lu"
-printf 'incl "envlib"\nfn main() int { Pr(env_value())\nret 0 }\n' > "$work/env-main.lu"
+printf 'incl "envlib"\nincl <Uios>\nfn main() int { out << env_value() << endl\nret 0 }\n' > "$work/env-main.lu"
 LU_INCLUDE="$work/absent:$work/env" "$luc" "$work/env-main.lu" -o "$work/program" 2> "$work/log"
 test "$("$work/program")" = 17
 printf 'Lu\n' > "$work/env/envlib.lu"

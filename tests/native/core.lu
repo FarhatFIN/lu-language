@@ -1,3 +1,4 @@
+incl <Uios>
 
 // Core language coverage for the native backend: functions, recursion,
 // globals, conditionals and the three loop forms.
@@ -16,19 +17,19 @@ fn fib(n: int) int {
 }
 
 fn main() int {
-    Pr(square(7))
-    Pr(fib(10))
-    Pr(counter + 5)
+    out << square(7) << endl
+    out << fib(10) << endl
+    out << counter + 5 << endl
 
     var a: int = 3
     var b: int = 9
-    Pr(a + b, a * b, b - a)
-    Pr(a < b, a > b, a == 3, a != 3)
+    out << a + b << " " << a * b << " " << b - a << endl
+    out << (a < b) << " " << (a > b) << " " << (a == 3) << " " << (a != 3) << endl
 
     if a < b {
-        Pr("less")
+        out << "less" << endl
     } else {
-        Pr("not less")
+        out << "not less" << endl
     }
 
     var i: int = 0
@@ -37,14 +38,14 @@ fn main() int {
         set acc = acc + i
         set i = i + 1
     }
-    Pr(acc)
+    out << acc << endl
 
     var n: int = 0
     loop 4 {
         set n = n + 2
     }
-    Pr(n)
+    out << n << endl
 
-    Pr("line one")
+    out << "line one" << endl
     ret 0
 }

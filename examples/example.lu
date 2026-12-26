@@ -1,3 +1,4 @@
+incl <Uios>
 
 vid timeout: int = 5000
 
@@ -10,25 +11,25 @@ fn check(a: int, b: int) bool {
 
 fn main() int {
     if 2 + 2 == 4 {
-        Pr("Правильно! 2+2=4")
+        out << "Правильно! 2+2=4" << endl
     } else {
-        Pr("Неправильно")
+        out << "Неправильно" << endl
     }
 
     if 1 + 9 == 11 {
-        Pr("Неправильно! 1+9=10")
+        out << "Неправильно! 1+9=10" << endl
     } else {
-        Pr("Правильно! 1+9=10")
+        out << "Правильно! 1+9=10" << endl
     }
 
     loop 3 {
-        Pr("Итерация")
+        out << "Итерация" << endl
     }
 
     var x: int = 0
     while x < 5 {
         set x = x + 1
     }
-    Pr(x)
+    out << x << endl
     ret 0
 }

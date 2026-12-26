@@ -9,8 +9,10 @@ Lu is a compiled systems language with explicit static types. Its C compiler,
 It can also emit C11.
 
 ```lu
+incl <Uios>
+
 fn main() int {
-    Pr("Hello, Lu!")
+    out << "Hello, Lu!" << endl
     ret 0
 }
 ```
@@ -47,6 +49,8 @@ gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 ## Language basics
 
 ```lu
+incl <Uios>
+
 struct Counter {
     value: int
 
@@ -60,7 +64,7 @@ fn main() int {
     vid limit: int = 5
     var counter: Counter
     for i in 0..limit {
-        Pr(counter.add(i))
+        out << counter.add(i) << endl
     }
     ret 0
 }
@@ -105,8 +109,8 @@ fn main() int {
 }
 ```
 
-`out`, `err`, and `in` work on both backends. `Pr` is available without an
-include. `dv(&x)` reads raw bytes; use `in >> x` for text input. In an
+`out`, `err`, and `in` work on both backends.
+`in.read_int_raw(&x)` reads up to four bytes into an `int`. Use `in >> x` for text input. In an
 expression such as `x in values`, `in` is the membership operator.
 
 ## Backend support

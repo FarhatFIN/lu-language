@@ -4,8 +4,9 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 cat > "$work/source file.lu" <<'LU'
+incl <Uios>
 fn main() int {
-    Pr(42)
+    out << 42 << endl
     ret 7
 }
 LU
@@ -20,6 +21,9 @@ reject() {
         echo 'failed command reported success' >&2; exit 1
     fi
 }
+./luc -a "$work/source file.lu" > "$work/ast" 2> "$work/stderr"
+grep -q "FUNC_DECL .*sval='main'" "$work/ast"
+grep -q "FUNC_CALL .*sval='out_t__put_int'" "$work/ast"
 ./luc -h > "$work/help" 2>&1
 test "$(head -1 "$work/help")" = 'Lu Compiler'
 if grep -E 'Classic|v[0-9]|[0-9]+\.[0-9]+' "$work/help"; then
@@ -117,4 +121,27 @@ sed 's/tensor_full(2, 2, 3)/tensor_full(2, 2)/' "$work/tensor.lu" > "$work/arity
 reject "'tensor_full' expects 3 argument(s), got 2" ./luc -c "$work/arity.lu" -o "$work/rejected"
 sed '/incl <tensor.h>/d' "$work/tensor.lu" > "$work/no-header.lu"
 reject "type 'Tensor' needs" ./luc -c "$work/no-header.lu" -o "$work/rejected"
+# The token dump describes the source before include expansion and lowering.
+printf '/* one\n two */ in >> n\nout << 0x2a << 0b10_01 << 1_000 << endl\n0..9\nptr/byte 8 / 2\n' > "$work/lex.lu"
+./luc -t "$work/lex.lu" > "$work/tokens"
+grep -E '^\[ +2:9 +\] IN +.in.' "$work/tokens" >/dev/null
+grep -E "RSHIFT +'>>'" "$work/tokens" >/dev/null
+grep -E "LSHIFT +'<<'" "$work/tokens" >/dev/null
+grep -E "DOTDOT +'[.][.]'" "$work/tokens" >/dev/null
+grep -E " PTR_SLASH +'/'" "$work/tokens" >/dev/null
+grep -E " SLASH +'/'" "$work/tokens" >/dev/null
+for number in 42 9 1000; do
+    grep -E "INT +'$number'" "$work/tokens" >/dev/null
+done
+for literal in 0x 0b102 1__2 1_ 18446744073709551616; do
+    printf 'fn main() int { ret %s }\n' "$literal" > "$work/invalid.lu"
+    reject 'integer literal' ./luc "$work/invalid.lu" -o "$work/rejected"
+done
+printf '/* open' > "$work/invalid.lu"
+reject 'unterminated block comment' ./luc "$work/invalid.lu" -o "$work/rejected"
+printf '%s' '"unfinished\' > "$work/invalid.lu"
+reject 'unterminated string' ./luc "$work/invalid.lu" -o "$work/rejected"
+awk 'BEGIN { printf "incl <Uios>\nfn main() int { out << \""; for(i=0;i<5000;i++) printf "a"; print "\" << endl ret 0 }" }' > "$work/long.lu"
+./luc "$work/long.lu" make > "$work/long.out" 2> "$work/stderr"
+test "$(wc -c < "$work/long.out")" -eq 5001
 printf '[LU CLI TEST] all checks passed\n'

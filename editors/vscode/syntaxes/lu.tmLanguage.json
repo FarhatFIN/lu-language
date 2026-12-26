@@ -172,7 +172,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.lu",
-          "match": "\\b(?:Pr|PrBits|dv|Alloc|Memset|Memcpy|syscall)\\b"
+          "match": "\\b(?:Alloc|Memset|Memcpy|syscall)\\b"
         }
       ]
     },

@@ -11,6 +11,6 @@ fn fib(n: int64) int64 {
 fn main() int {
     var n: int64 = 0
     in >> n
-    Pr(fib(n))
+    out << fib(n) << endl
     ret 0
 }

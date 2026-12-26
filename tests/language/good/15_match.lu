@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn label(n: int) str {
     match n {
@@ -22,22 +23,22 @@ fn same(a: str, b: str) bool {
 }
 
 fn main() int {
-    Pr(label(1))
-    Pr(label(7))
+    out << label(1) << endl
+    out << label(7) << endl
 
     vid a: str = "ab"
     var b: str = "a"
     set b = "ab"
     if same(a, b) {
-        Pr("same")
+        out << "same" << endl
     } else {
-        Pr("diff")
+        out << "diff" << endl
     }
 
     vid flag: bool = true
     match flag {
         case true {
-            Pr("yes")
+            out << "yes" << endl
         }
     }
     ret 0

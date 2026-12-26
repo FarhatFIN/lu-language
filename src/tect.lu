@@ -1,4 +1,6 @@
-Lu/Language
-#q1 
-print("Hello");
-#q1:end
+incl <Uios>
+
+fn main() int {
+    out << "Hello" << endl
+    ret 0
+}

@@ -1,0 +1,2 @@
+incl <string>
+fn main() int { ret str_len(123) }

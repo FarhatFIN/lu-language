@@ -84,17 +84,6 @@ static char *xstrdup(const char *s)
     return p;
 }
 
-static char *xstrndup(const char *s, size_t n)
-{
-    char *p = malloc(n + 1);
-    if (!p) { fputs("out of memory\n", stderr); exit(1); }
-    memcpy(p, s, n);
-    p[n] = '\0';
-    return p;
-}
-
-
-
 enum {
     TY_BYTE = 1,
     TY_INT,
@@ -145,31 +134,6 @@ static void type_text(Type *t, Buf *b)
     default:     buf_puts(b, t->name ? t->name : "int"); break;
     }
 }
-
-static int type_size(Type *t)
-{
-    if (!t) return 4;
-    switch (t->kind) {
-    case TY_BYTE: case TY_BOOL: return 1;
-    case TY_I64:  return 8;
-    case TY_STR:  return 8;
-    case TY_PTR:  return 8;
-    case TY_ARR:  return type_size(t->base) * t->count;
-    default:
-         
- 
-        return (t->name && !strcmp(t->name, "float")) ? 8 : 4;
-    }
-}
-
-static int type_bits(Type *t)
-{
-    if (!t) return 32;
-    if (t->kind == TY_BOOL) return 1;
-    return type_size(t) * 8;
-}
-
-
 
 enum { TK_EOF = 0, TK_ID, TK_NUM, TK_STR, TK_PUNCT };
 
@@ -233,9 +197,8 @@ typedef struct {
     Pack   *pks; int npk, cpk;
 
     int  tmp;
-    int  last_bit_width;    
-    bool last_was_strlit;
     bool last_was_literal;
+    bool needs_string_format;
 
      
     char **inc;
@@ -310,8 +273,6 @@ static bool at_id(Frontend *v, const char *s)
 {
     return cur(v)->kind == TK_ID && !strcmp(cur(v)->text, s);
 }
-
-static bool at_kw(Frontend *v, const char *s) { return at_id(v, s); }
 
 static void expect_p(Frontend *v, const char *p)
 {
@@ -514,144 +475,33 @@ static void add_tok(Frontend *v, int kind, char *text, long long num, int line, 
 
 static void lex_all(Frontend *v, const char *src)
 {
-    const char *p = src;
-    int line = 1, col = 1;
-
-    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB &&
-        (unsigned char)p[2] == 0xBF) {
-        p += 3;
-        col += 3;
+    Lexer *lexer = lexer_new(src);
+    int count;
+    Token *tokens = lexer_tokenize(lexer, &count);
+    lexer_free(lexer);
+    for (int i = 0; i < count; i++) {
+        Token *t = &tokens[i];
+        int kind;
+        long long num = 0;
+        if (t->type == TOK_ERROR) {
+            verr(v, t->line, "%s", t->value);
+            continue;
+        }
+        if (t->type == TOK_EOF) kind = TK_EOF;
+        else if (t->type == TOK_STR_LIT) kind = TK_STR;
+        else if (t->type == TOK_INT_LIT) {
+            kind = TK_NUM;
+            num = strtoll(t->value, NULL, 10);
+            t->value[0] = 0;
+        } else if (isalpha((unsigned char)t->value[0]) || t->value[0] == '_') {
+            /* Keywords are contextual here, including Uios's stream named in. */
+            kind = TK_ID;
+        } else kind = TK_PUNCT;
+        add_tok(v, kind, t->value, num, t->line, t->col);
+        t->value = NULL;
     }
-
-    while (*p) {
-        int tl, tc;
-        if (*p == '\n') { line++; col = 1; p++; continue; }
-        if (*p == ' ' || *p == '\t' || *p == '\r') { p++; col++; continue; }
-
-        if (p[0] == '/' && p[1] == '/') {
-            while (*p && *p != '\n') { p++; col++; }
-            continue;
-        }
-        if (p[0] == '/' && p[1] == '*') {
-            p += 2; col += 2;
-            while (*p && !(p[0] == '*' && p[1] == '/')) {
-                if (*p == '\n') { line++; col = 1; p++; }
-                else { p++; col++; }
-            }
-            if (*p) { p += 2; col += 2; }
-            continue;
-        }
-
-        tl = line; tc = col;
-
-        if (isalpha((unsigned char)*p) || *p == '_') {
-            const char *s = p;
-            while (isalnum((unsigned char)*p) || *p == '_') { p++; col++; }
-            add_tok(v, TK_ID, xstrndup(s, (size_t)(p - s)), 0, tl, tc);
-            continue;
-        }
-
-        if (isdigit((unsigned char)*p)) {
-            long long val = 0;
-            if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-                p += 2; col += 2;
-                while (isxdigit((unsigned char)*p)) {
-                    int d = isdigit((unsigned char)*p) ? *p - '0'
-                            : (tolower((unsigned char)*p) - 'a' + 10);
-                    val = val * 16 + d;
-                    p++; col++;
-                }
-            } else if (p[0] == '0' && (p[1] == 'b' || p[1] == 'B')) {
-                p += 2; col += 2;
-                while (*p == '0' || *p == '1' || *p == '_') {
-                    if (*p != '_') val = val * 2 + (*p - '0');
-                    p++; col++;
-                }
-            } else {
-                while (isdigit((unsigned char)*p) || *p == '_') {
-                    if (*p != '_') val = val * 10 + (*p - '0');
-                    p++; col++;
-                }
-            }
-            add_tok(v, TK_NUM, xstrdup(""), val, tl, tc);
-            continue;
-        }
-
-        if (*p == '"' || ((unsigned char)p[0] == 0xC2 &&
-                          (unsigned char)p[1] == 0xAB)) {
-            Buf s;
-            bool guillemet = (*p != '"');
-            memset(&s, 0, sizeof s);
-            if (guillemet) { p += 2; col += 2; }
-            else           { p++;     col++;     }
-            for (;;) {
-                if (!*p) {
-                    verr(v, tl, "unterminated string");
-                    break;
-                }
-                if (guillemet) {
-                    if ((unsigned char)p[0] == 0xC2 &&
-                        (unsigned char)p[1] == 0xBB) {
-                        p += 2; col += 2;
-                        break;
-                    }
-                } else if (*p == '"') {
-                    p++; col++;
-                    break;
-                }
-                if (*p == '\\') {
-                    p++; col++;
-                    switch (*p) {
-                    case 'n': buf_putc(&s, '\n'); break;
-                    case 't': buf_putc(&s, '\t'); break;
-                    case 'r': buf_putc(&s, '\r'); break;
-                    case '0': buf_putc(&s, '\0'); break;
-                    case '"': buf_putc(&s, '"');  break;
-                    case '\\':buf_putc(&s, '\\'); break;
-                    default:  buf_putc(&s, *p);   break;
-                    }
-                    p++; col++;
-                    continue;
-                }
-                if (*p == '\n') { line++; col = 1; }
-                else col++;
-                buf_putc(&s, *p++);
-            }
-            add_tok(v, TK_STR, s.s ? s.s : xstrdup(""), 0, tl, tc);
-            continue;
-        }
-
-        {
-            static const char *two[] = {
-                "->", "..", "==", "!=", "<=", ">=",
-                "&&", "||", "<<", ">>", NULL
-            };
-            static const char *one = "+-*/%<>=!&|^()[]{},:.";
-            int i;
-            bool matched = false;
-            for (i = 0; two[i]; i++) {
-                if (p[0] == two[i][0] && p[1] == two[i][1]) {
-                    add_tok(v, TK_PUNCT, xstrdup(two[i]), 0, tl, tc);
-                    p += 2; col += 2;
-                    matched = true;
-                    break;
-                }
-            }
-            if (matched) continue;
-            if (strchr(one, *p) && *p) {
-                add_tok(v, TK_PUNCT, xstrndup(p, 1), 0, tl, tc);
-                p++; col++;
-                continue;
-            }
-            verr(v, tl, "unexpected character '%c'", *p);
-            return;
-        }
-    }
-
-    add_tok(v, TK_EOF, xstrdup(""), 0, line, col);
+    tokens_free(tokens, count);
 }
-
- 
 
 static void nl(Frontend *v)
 {
@@ -769,6 +619,8 @@ static Type *parse_type_atom(Frontend *v)
     if (!strcmp(t->text, "byte"))  return &ty_byte;
     if (!strcmp(t->text, "int"))   return &ty_int;
     if (!strcmp(t->text, "int64")) return &ty_i64;
+    if (!strcmp(t->text, "char"))  return &ty_byte;
+    if (!strcmp(t->text, "string")) return &ty_str;
     if (!strcmp(t->text, "bool"))  return &ty_bool;
     if (!strcmp(t->text, "str"))   return &ty_str;
     if (!strcmp(t->text, "void"))  return &ty_void;
@@ -922,43 +774,11 @@ static void call_args(Frontend *v, Buf *out, Fn *f, int line, int skip)
 }
 
  
-static Type *dv_expr(Frontend *v, Buf *b)
-{
-    Type *t = &ty_int;
-    int line = cur(v)->line;
-    adv(v);  
-    expect_p(v, "(");
-    if (!at_p(v, "&")) {
-        verr(v, line, "dv expects a reference, e.g. dv(&x)");
-        return &ty_bool;
-    }
-    adv(v);
-    {
-        Tok *n = expect_id(v, "a variable");
-        Var *var = find_var(v, n->text);
-        if (!var) {
-            verr(v, n->line, "unknown variable '%s'", n->text);
-            return &ty_bool;
-        }
-        if (var->ty->kind == TY_STR || var->ty->kind == TY_ARR) {
-            verr(v, n->line, "dv cannot read into %s", kind_name(var->ty->kind));
-            return &ty_bool;
-        }
-        t = var->ty;
-    }
-    expect_p(v, ")");
-    buf_printf(b, "(syscall(0, 0, &%s, %d) > 0)", v->tk[v->pos - 2].text,
-               type_size(t));
-    return &ty_bool;
-}
-
 static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start);
 
 static Type *primary(Frontend *v, Buf *b)
 {
     Tok *tk = cur(v);
-    v->last_bit_width = 0;
-    v->last_was_strlit = false;
     v->last_was_literal = false;
 
     if (v->failed) return &ty_int;
@@ -973,7 +793,6 @@ static Type *primary(Frontend *v, Buf *b)
     if (tk->kind == TK_STR) {
         adv(v);
         emit_str_lit(b, tk->text);
-        v->last_was_strlit = true;
         return &ty_str;
     }
 
@@ -998,11 +817,6 @@ static Type *primary(Frontend *v, Buf *b)
             return &ty_bool;
         }
 
-        if (!strcmp(s, "dv") && peek(v, 1)->kind == TK_PUNCT &&
-            !strcmp(peek(v, 1)->text, "("))
-            return dv_expr(v, b);
-
-         
         if ((!strcmp(s, "int") || !strcmp(s, "byte") || !strcmp(s, "int64") ||
              !strcmp(s, "bool")) &&
             peek(v, 1)->kind == TK_PUNCT && !strcmp(peek(v, 1)->text, "(")) {
@@ -1148,7 +962,6 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
             buf_add(b, idx.s ? idx.s : "", idx.len);
             buf_putc(b, ']');
             free(idx.s);
-            v->last_bit_width = 0;
             if (t->kind == TY_ARR)      t = t->base;
             else if (t->kind == TY_PTR) t = t->base;
             else                        t = &ty_int;
@@ -1204,7 +1017,6 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
                 buf_add(b, call.s, call.len);
                 free(call.s);
                 t = m->ret;
-                v->last_bit_width = 0;
                 continue;
             }
 
@@ -1237,7 +1049,6 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
                 free(base.s);
                 free(val.s);
                 t = bit->ty;
-                v->last_bit_width = bit->width;
                 continue;
             }
 
@@ -1252,7 +1063,6 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
                 buf_puts(b, arrow ? "->" : ".");
                 buf_puts(b, ft->text);
                 t = fl->ty;
-                v->last_bit_width = 0;
                 continue;
             }
 
@@ -1260,7 +1070,6 @@ static Type *postfix(Frontend *v, Buf *b, Type *t, size_t start)
             buf_puts(b, arrow ? "->" : ".");
             buf_puts(b, ft->text);
             t = &ty_int;
-            v->last_bit_width = 0;
             continue;
         }
 
@@ -1280,7 +1089,6 @@ static Type *unary(Frontend *v, Buf *b)
         buf_puts(b, "(-");
         t = unary(v, b);
         buf_putc(b, ')');
-        v->last_bit_width = 0;
         return t->kind == TY_I64 ? t : &ty_int;
     }
     if (at_p(v, "!")) {
@@ -1288,7 +1096,6 @@ static Type *unary(Frontend *v, Buf *b)
         buf_puts(b, "(!");
         unary(v, b);
         buf_putc(b, ')');
-        v->last_bit_width = 0;
         return &ty_bool;
     }
     if (at_p(v, "&")) {
@@ -1296,7 +1103,6 @@ static Type *unary(Frontend *v, Buf *b)
         buf_puts(b, "(&");
         t = unary(v, b);
         buf_putc(b, ')');
-        v->last_bit_width = 0;
         return mk_ptr(t);
     }
 
@@ -1492,8 +1298,12 @@ static Type *binary(Frontend *v, Buf *b, int minp)
         rt = binary(v, &rhs, p + 1);
         rtok1 = v->pos;
 
-         
- 
+        if (!strcmp(op, "+") && (lhs->kind == TY_STR || rt->kind == TY_STR)) {
+            verr(v, opline, "operator + does not support str");
+            free(rhs.s);
+            return lhs;
+        }
+
         if (!strcmp(op, "<<") || !strcmp(op, ">>")) {
             bool    write = !strcmp(op, "<<");
             Struct *st = struct_of(v, lhs);
@@ -1574,7 +1384,6 @@ static Type *binary(Frontend *v, Buf *b, int minp)
                 free(call.s);
                 free(rhs.s);
                 lhs = m->ret ? m->ret : &ty_int;
-                v->last_bit_width = 0;
                 continue;
             }
 
@@ -1591,7 +1400,7 @@ static Type *binary(Frontend *v, Buf *b, int minp)
             !strcmp(op, "<")  || !strcmp(op, "<=") ||
             !strcmp(op, ">")  || !strcmp(op, ">="))
             res = &ty_bool;
-        if ((!strcmp(op, "<<") || !strcmp(op, ">>")) &&
+        if (res == &ty_int &&
             (lhs->kind == TY_I64 || rt->kind == TY_I64))
             res = &ty_i64;
 
@@ -1620,7 +1429,6 @@ static Type *binary(Frontend *v, Buf *b, int minp)
         }
         free(rhs.s);
         lhs = res;
-        v->last_bit_width = 0;
     }
 
     return lhs;
@@ -1639,8 +1447,6 @@ static void parse_for(Frontend *v);
 static bool parse_match(Frontend *v);
 static bool parse_ret(Frontend *v);
 static void parse_del(Frontend *v);
-static void parse_pr(Frontend *v);
-static void parse_prbits(Frontend *v);
 static void parse_memset(Frontend *v);
 static void parse_memcpy(Frontend *v);
 
@@ -1661,8 +1467,6 @@ static bool stmt(Frontend *v)
         if (!strcmp(s, "match"))   { return parse_match(v); }
         if (!strcmp(s, "ret"))     { return parse_ret(v); }
         if (!strcmp(s, "Del"))     { parse_del(v);    return false; }
-        if (!strcmp(s, "Pr"))      { parse_pr(v);     return false; }
-        if (!strcmp(s, "PrBits"))  { parse_prbits(v); return false; }
         if (!strcmp(s, "Memset"))  { parse_memset(v); return false; }
         if (!strcmp(s, "Memcpy"))  { parse_memcpy(v); return false; }
         if (!strcmp(s, "break")) {
@@ -1720,6 +1524,31 @@ static bool stmt(Frontend *v)
 }
 
  
+/* Only storage destinations opt in. Function arguments stay strictly typed. */
+static Type *string_assignment(Frontend *v, Type *dst, Type *src, Buf *value, bool global)
+{
+    if (v->failed || !dst || dst->kind != TY_STR || !src ||
+        (!is_num(src) && src->kind != TY_BOOL)) return src;
+
+    Buf text = {0};
+    const char *s = value->s;
+    if (!strcmp(s, "true") || !strcmp(s, "false") ||
+        (s[0] && strspn(s, "0123456789") == value->len)) {
+        emit_str_lit(&text, s);
+    } else if (value->len > 3 && !strncmp(s, "(-", 2) &&
+               strspn(s + 2, "0123456789") == value->len - 3 &&
+               s[value->len - 1] == ')') {
+        buf_printf(&text, "\"%s%.*s\"", s[2] == '0' ? "" : "-", (int)value->len - 3, s + 2);
+    } else {
+        if (global) return src;
+        v->needs_string_format = true;
+        buf_printf(&text, "%s(%s)", src->kind == TY_BOOL ? "__lu_bool_text" : "__lu_int_text", s);
+    }
+    free(value->s);
+    *value = text;
+    return &ty_str;
+}
+
 static void parse_array_literal(Frontend *v, int line, const char *name, Type *ty)
 {
     int idx = 0;
@@ -1730,6 +1559,7 @@ static void parse_array_literal(Frontend *v, int line, const char *name, Type *t
         memset(&one, 0, sizeof one);
         memset(&out, 0, sizeof out);
         et = expr(v, &one);
+        et = string_assignment(v, ty->base, et, &one, false);
         if (!compat(ty->base, et))
             verr(v, line, "array element %d is %s, expected %s",
                  idx, kind_name(et->kind), kind_name(ty->base->kind));
@@ -1790,10 +1620,11 @@ static void parse_bind(Frontend *v)
             expect_p(v, "(");
             expr(v, &cnt);
             expect_p(v, ")");
-            buf_puts(&decl, " = Alloc/");
+            buf_puts(&decl, " = Alloc(");
             type_text(ty->base, &decl);
-            buf_putc(&decl, ':');
+            buf_puts(&decl, ", ");
             buf_add(&decl, cnt.s ? cnt.s : "0", cnt.len);
+            buf_putc(&decl, ')');
             free(cnt.s);
             has_init = true;
             alloc = true;
@@ -1804,6 +1635,7 @@ static void parse_bind(Frontend *v)
             Type *it;
             memset(&init, 0, sizeof init);
             it = expr(v, &init);
+            it = string_assignment(v, ty, it, &init, false);
             if (!compat(ty, it)) {
                 if (is_num(ty) && is_num(it))
                     verr(v, line,
@@ -1963,6 +1795,7 @@ static void parse_set(Frontend *v)
         Type *vt;
         memset(&val, 0, sizeof val);
         vt = expr(v, &val);
+        vt = string_assignment(v, pl.ty, vt, &val, false);
         if (!compat(pl.ty, vt)) {
             if (is_num(pl.ty) && is_num(vt))
                 verr(v, line, "implicit conversion %s -> %s; write %s(...)",
@@ -2340,84 +2173,9 @@ static void parse_del(Frontend *v)
     if (var->ty->kind != TY_PTR)
         verr(v, n->line, "'%s' is not a pointer", n->text);
     var->freed = true;
-    buf_printf(&b, "Free/%s", n->text);
+    buf_printf(&b, "Del %s", n->text);
     emit_line(v, line, &b);
     free(b.s);
-}
-
-static void parse_pr(Frontend *v)
-{
-    int line = cur(v)->line;
-    Buf b;
-    int  n = 0;
-    bool first_is_str = false;
-
-    memset(&b, 0, sizeof b);
-    adv(v);
-    buf_puts(&b, "print(");
-    expect_p(v, "(");
-    while (!v->failed && !at_p(v, ")")) {
-        Buf one;
-        memset(&one, 0, sizeof one);
-        expr(v, &one);
-        if (n == 0) first_is_str = v->last_was_strlit;
-        if (n) {
-            if (n == 1 && first_is_str && one.len &&
-                strchr(one.s ? one.s : "", '%') &&
-                (strstr(one.s, "%d") || strstr(one.s, "%s") ||
-                 strstr(one.s, "%x") || strstr(one.s, "%u"))) {
-                 
- 
-            }
-            buf_puts(&b, ", ");
-        }
-        buf_add(&b, one.s ? one.s : "", one.len);
-        free(one.s);
-        n++;
-        if (at_p(v, ",")) { adv(v); continue; }
-        break;
-    }
-    expect_p(v, ")");
-    if (n == 0) buf_puts(&b, "\"\"");
-
-     
- 
-    if (n > 1 && first_is_str) {
-         
-        const char *p = b.s ? strchr(b.s, '(') : NULL;
-        if (p && strchr(p, '%')) {
-            verr(v, line,
-                 "format strings are forbidden: Pr takes values, not a format");
-        }
-    }
-    buf_putc(&b, ')');
-    emit_line(v, line, &b);
-    free(b.s);
-}
-
-static void parse_prbits(Frontend *v)
-{
-    int   line = cur(v)->line;
-    Buf   val, out;
-    Type *t;
-
-    memset(&val, 0, sizeof val);
-    memset(&out, 0, sizeof out);
-    adv(v);
-    expect_p(v, "(");
-    t = expr(v, &val);
-    expect_p(v, ")");
-    if (v->failed) { free(val.s); return; }
-
-    buf_puts(&out, "__lu_prbits(");
-    buf_add(&out, val.s ? val.s : "0", val.len);
-    if (v->last_bit_width > 0)
-        buf_printf(&out, ", %d)", v->last_bit_width);
-    else
-        buf_printf(&out, ", %d)", type_bits(t));
-    free(val.s);
-    emit_line(v, line, &out);
-    free(out.s);
 }
 
 static void parse_memset(Frontend *v)
@@ -2433,7 +2191,7 @@ static void parse_memset(Frontend *v)
     expr(v, &a1); expect_p(v, ",");
     expr(v, &a2); expect_p(v, ",");
     expr(v, &a3); expect_p(v, ")");
-    buf_printf(&b, "Memset/%s %s %s", a1.s, a2.s, a3.s);
+    buf_printf(&b, "Memset(%s, %s, %s)", a1.s, a2.s, a3.s);
     emit_line(v, line, &b);
     free(b.s); free(a1.s); free(a2.s); free(a3.s);
 }
@@ -2451,7 +2209,7 @@ static void parse_memcpy(Frontend *v)
     expr(v, &a1); expect_p(v, ",");
     expr(v, &a2); expect_p(v, ",");
     expr(v, &a3); expect_p(v, ")");
-    buf_printf(&b, "Memcpy/%s %s %s", a1.s, a2.s, a3.s);
+    buf_printf(&b, "Memcpy(%s, %s, %s)", a1.s, a2.s, a3.s);
     emit_line(v, line, &b);
     free(b.s); free(a1.s); free(a2.s); free(a3.s);
 }
@@ -3085,6 +2843,7 @@ static void parse_global(Frontend *v)
         memset(&init, 0, sizeof init);
         adv(v);
         it = expr(v, &init);
+        it = string_assignment(v, ty, it, &init, true);
         if (!compat(ty, it))
             verr(v, line, "cannot initialise '%s' with %s",
                  nt->text, kind_name(it->kind));
@@ -3123,6 +2882,42 @@ static void parse_program(Frontend *v)
 
  
 
+/* Fill process-lifetime pages backwards so escaped strings remain valid.
+ * Keep the magnitude negative to cover INT64_MIN without negating it. */
+static const char *STRING_FORMAT_PRELUDE =
+    "var __lu_digits: ptr/byte\n"
+    "var __lu_left: int = 0\n"
+    "fn __lu_bool_text(value: bool) str {\n"
+    "    if value { return \"true\" }\n"
+    "    return \"false\"\n"
+    "}\n"
+    "fn __lu_int_text(value: int64) str {\n"
+    "    if __lu_left < 21 {\n"
+    "        __lu_digits = Alloc(byte, 4096)\n"
+    "        if (int64)__lu_digits <= 0 {\n"
+    "            syscall(60, 1)\n"
+    "        }\n"
+    "        __lu_left = 4096\n"
+    "    }\n"
+    "    var i: int = __lu_left - 1\n"
+    "    __lu_digits[i] = 0\n"
+    "    var n: int64 = value\n"
+    "    if n > 0 { n = 0 - n }\n"
+    "    while n <= -10 {\n"
+    "        i = i - 1\n"
+    "        __lu_digits[i] = 48 - (n % 10)\n"
+    "        n = n / 10\n"
+    "    }\n"
+    "    i = i - 1\n"
+    "    __lu_digits[i] = 48 - n\n"
+    "    if value < 0 {\n"
+    "        i = i - 1\n"
+    "        __lu_digits[i] = 45\n"
+    "    }\n"
+    "    __lu_left = i\n"
+    "    return (str)(&__lu_digits[i])\n"
+    "}\n";
+
 static const char *LU_PRELUDE =
     "\n"
     "fn __lu_b2i(b: bool) int {\n"
@@ -3145,22 +2940,7 @@ static const char *LU_PRELUDE =
     "        i = i + 1\n"
     "    }\n"
     "    return false\n"
-    "}\n"
-    "fn __lu_prbits(val: int, width: int) void {\n"
-    "    var buf: byte[80]\n"
-    "    var i: int = 0\n"
-    "    var k: int = width - 1\n"
-    "    loop 80 {\n"
-    "        if k < 0 { break }\n"
-    "        if ((val >> k) & 1) != 0 { buf[i] = 49 } else { buf[i] = 48 }\n"
-    "        i = i + 1\n"
-    "        k = k - 1\n"
-    "    }\n"
-    "    buf[i] = 0\n"
-    "    print(buf)\n"
     "}\n";
-
- 
 
 static void free_include_state(Frontend *v)
 {
@@ -3211,6 +2991,7 @@ char *lu_lower(const char *path, const char *src, char *err, size_t errcap)
     if (v.failed) goto fail;
 
     buf_puts(&v.out, LU_PRELUDE);
+    if (v.needs_string_format) buf_puts(&v.out, STRING_FORMAT_PRELUDE);
 
     free_include_state(&v);
     free(v.dir);

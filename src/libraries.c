@@ -58,7 +58,6 @@ bool has_tensor_import(const ASTNode *root) {
     return false;
 }
 
- 
 static bool contains_tensor_type(const char *text) {
     for (const char *p = text; p && *p; p++) {
         if ((p == text || (!isalnum((unsigned char)p[-1]) && p[-1] != '_')) &&
@@ -70,7 +69,7 @@ static bool contains_tensor_type(const char *text) {
 
 static void check_library_node(ASTNode *node, bool enabled, int depth) {
     if (!node) return;
-    if ((node->kind == NODE_IMPORT || node->kind == NODE_INCLUDE) && node->sval &&
+    if (node->kind == NODE_INCLUDE && node->sval &&
         (!strcmp(node->sval, "<tensor.h>") || !strcmp(node->sval, "\"tensor.h\"")) &&
         !is_tensor_import(node))
         lu_error(node->line, "tensor library must be enabled exactly with #include <tensor.h>");
@@ -78,7 +77,6 @@ static void check_library_node(ASTNode *node, bool enabled, int depth) {
         lu_error(node->line, "tensor.h must be included at file scope");
 
     bool type_use = contains_tensor_type(node->type_name) ||
-        (node->kind == NODE_NEW_EXPR && contains_tensor_type(node->sval)) ||
         (node->kind == NODE_EXPR_UNOP && node->op &&
          !strncmp(node->op, "(cast:", 6) && contains_tensor_type(node->op));
     bool api_use = (node->kind == NODE_FUNC_CALL || node->kind == NODE_IDENT) &&
@@ -86,15 +84,13 @@ static void check_library_node(ASTNode *node, bool enabled, int depth) {
     if (!enabled && (type_use || api_use))
         lu_error(node->line, "tensor support requires #include <tensor.h>");
 
-     
     if ((node->kind == NODE_FUNC_CALL || node->kind == NODE_IDENT) &&
         node->sval && !strncmp(node->sval, "lu_tensor_", 10))
         lu_error(node->line, "private tensor API '%s'; use tensor.h public functions", node->sval);
 
     if (node->kind == NODE_FUNC_DECL && tensor_function(node->sval))
         lu_error(node->line, "'%s' is reserved by tensor.h", node->sval);
-    if ((node->kind == NODE_CLASS_DECL || node->kind == NODE_STRUCT_DECL ||
-         node->kind == NODE_ENUM_DECL || node->kind == NODE_UNION_DECL) &&
+    if (node->kind == NODE_STRUCT_DECL &&
         node->sval && !strcmp(node->sval, "Tensor"))
         lu_error(node->line, "type 'Tensor' is reserved by tensor.h");
 

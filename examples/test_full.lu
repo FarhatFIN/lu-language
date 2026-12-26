@@ -1,3 +1,4 @@
+incl <Uios>
 
 vid MAX: int = 10
 
@@ -7,20 +8,20 @@ fn add(a: int, b: int) int {
 
 fn main() int {
     if 2 + 2 == 4 {
-        Pr("2+2=4 ok")
+        out << "2+2=4 ok" << endl
     } else {
-        Pr("wrong")
+        out << "wrong" << endl
     }
 
     var x: int = 1
     loop 3 {
         set x = x + 1
     }
-    Pr(x)
+    out << x << endl
 
     while x > 2 {
         set x = x - 1
     }
-    Pr(x)
+    out << x << endl
     ret 0
 }

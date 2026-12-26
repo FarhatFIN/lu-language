@@ -195,6 +195,23 @@ int main(int argc, char **argv) {
 
      
     char *src = read_file(srcpath);
+    if (dump_tok) {
+        Lexer *lexer = lexer_new(src);
+        int tok_count;
+        Token *tokens = lexer_tokenize(lexer, &tok_count);
+        lexer_free(lexer);
+        bool failed = false;
+        for (int i = 0; i < tok_count; i++) {
+            if (tokens[i].type == TOK_ERROR) failed = true;
+            printf("[%4d:%-3d] %-22s '%s'\n",
+                   tokens[i].line, tokens[i].col,
+                   token_type_name(tokens[i].type),
+                   tokens[i].value ? tokens[i].value : "");
+        }
+        tokens_free(tokens, tok_count);
+        free(src);
+        return failed ? 1 : 0;
+    }
 
      
  
@@ -212,27 +229,13 @@ int main(int argc, char **argv) {
             srcpath, opt_lvl, debug ? " debug" : "");
 
      
-    extern const char *g_lu_src;    
-    g_lu_src = src;
     Lexer *lexer = lexer_new(src);
     int   tok_count;
-    Token *tokens = lexer_tokenize(lexer, &tok_count);
+    Token *tokens = lexer_tokenize_lowered(lexer, &tok_count);
     lexer_free(lexer);
     if (stats)
         fprintf(stderr, "[luc] lexed %d tokens\n", tok_count);
 
-    if (dump_tok) {
-        for (int i = 0; i < tok_count; i++)
-            printf("[%4d:%-3d] %-22s '%s'\n",
-                   tokens[i].line, tokens[i].col,
-                   token_type_name(tokens[i].type),
-                   tokens[i].value ? tokens[i].value : "");
-        tokens_free(tokens, tok_count);
-        free(src);
-        return 0;
-    }
-
-     
     ASTNode *root = parse(tokens, tok_count);
     tokens_free(tokens, tok_count);
     if (stats)

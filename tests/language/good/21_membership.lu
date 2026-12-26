@@ -1,10 +1,11 @@
+incl <Uios>
 
 fn main() int {
     vid numbers: int[3] = [2, 4, 6]
-    Pr(4 in numbers, 5 in numbers)
+    out << (4 in numbers) << " " << (5 in numbers) << endl
     vid words: str[2] = ["alpha", "beta"]
     var query: str = "beta"
-    Pr(query in words, "other" in words)
-    Pr(2 in [1, 2, 3], 9 in [1, 2, 3])
+    out << (query in words) << " " << ("other" in words) << endl
+    out << (2 in [1, 2, 3]) << " " << (9 in [1, 2, 3]) << endl
     ret 0
 }

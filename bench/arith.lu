@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn main() int {
     var acc: int64 = 0
@@ -6,6 +7,6 @@ fn main() int {
         set acc = (acc + i) % 1000003
         set i = i + 1
     }
-    Pr(acc)
+    out << acc << endl
     ret 0
 }

@@ -1,13 +1,14 @@
+incl <Uios>
 
 fn main() int {
     vid large: int64 = int64(5000000000)
     vid step: int64 = int64(7)
-    Pr(large + step, large - step)
-    Pr(large * int64(2), large / int64(2))
-    Pr(large > int64(2147483647))
+    out << large + step << " " << large - step << endl
+    out << large * int64(2) << " " << large / int64(2) << endl
+    out << (large > int64(2147483647)) << endl
     vid message: str = "abc"
-    Pr(int(message[0]), int(message[2]), int(message[3]))
+    out << int(message[0]) << " " << int(message[2]) << " " << int(message[3]) << endl
     var empty: int[3]
-    Pr(empty[0], empty[1], empty[2])
+    out << empty[0] << " " << empty[1] << " " << empty[2] << endl
     ret 0
 }

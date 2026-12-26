@@ -45,7 +45,7 @@ loop, for, match, case, pack, Del, ret, break, continue`. `in` is contextual:
 it separates a `for` variable from its iterable and is the membership operator
 between expressions, but names the Uios input stream at the start of an
 expression. `true` and
-`false` are boolean literals. `Pr`, `PrBits`, `dv`, `Alloc`, `Memset`,
+`false` are boolean literals. `Alloc`, `Memset`,
 `Memcpy`, `syscall` are built-in names, not keywords.
 
 ### 2.3 Literals
@@ -104,7 +104,7 @@ params    = param { "," param } ;
 param     = "self" | IDENT ":" type ;
 
 type      = "ptr/" typeatom | typeatom [ "[" INT "]" ] ;
-typeatom  = "byte" | "int" | "int64" | "bool" | "str" | "void" | IDENT ;
+typeatom  = "byte" | "int" | "int64" | "bool" | "str" | "string" | "void" | IDENT ;
 
 block     = "{" { stmt } "}" ;
 stmt      = bind | assign | if | while | loop | for | match
@@ -126,8 +126,7 @@ bitfield  = BITNAME ".." INT IDENT ":" typeatom [ "=" LITERAL ] ;
           (* BITNAME = "vid" followed by a decimal index: vid0, vid3, vid20 *)
 
 free      = "Del" place ;
-call      = "Pr" "(" [ args ] ")" | "PrBits" "(" expr ")"
-          | "dv" "(" "&" IDENT ")" | IDENT "(" [ args ] ")" ;
+call      = IDENT "(" [ args ] ")" ;
 args      = expr { "," expr } ;
 ret       = "ret" [ expr ] ;
 
@@ -144,7 +143,7 @@ primary   = INT | STR | "true" | "false" | IDENT | "(" expr ")"
 LITERAL   = INT | STR | "true" | "false" ;
 ```
 
-`PrBits(x)` is accepted in statement position. `return` is **not** a Lu
+`return` is **not** a Lu
 keyword (`unexpected token 'return'`); use `ret`.
 
 ## 4. Types
@@ -204,6 +203,14 @@ Conversions are written as calls named by the target type: `int(b)`,
 `int i = b` where `b: byte` is rejected ("implicit conversion byte -> int").
 Evidence: `tests/language/bad/03_implicit_byte.lu`.
 
+`string` is an alias for `str`. When a declaration, array element or
+`set` destination has this type, integers and bytes become decimal text
+and booleans become `"true"` or `"false"`. For example, `vid s: string = 42`
+stores `"42"`. Global declarations support integer and boolean literals.
+Function arguments still require the declared type. Runtime number strings
+remain valid until process exit, so repeated conversions consume memory.
+See `tests/language/good/28_auto_string.lu`.
+
 `auto` is not implemented (U-03); the type annotation is always
 required ("missing type for 'x'", `tests/language/bad/19_missing_type.lu`).
 
@@ -218,9 +225,8 @@ Operator precedence follows §3 from lowest to highest: `||`, `&&`, comparison
 It does not accept a range; `a..b` is the range form of a `for` loop.
 Evidence: `tests/language/good/21_membership.lu`.
 
-`Pr(a, b, …)` prints each argument separated by one space and terminates the
-line. There are no format strings: `Pr("%d", x)` is rejected ("format
-strings are forbidden"), so a `%` has no special meaning.
+With `incl <Uios>`, use `out << a << " " << b << endl` for a line of output.
+Spaces and line endings are explicit. `Pr` and `PrBits` are no longer built-ins.
 
 Evaluation order between arguments and between an assignment's left and right
 sides is **unspecified** (U-09): programs MUST NOT depend on it.
@@ -269,7 +275,7 @@ separator. It MAY be omitted for `void`. The retired `-> R` form MUST be
 rejected ("return type syntax '->' was removed"). A function
 has at most 6 parameters ("too many parameters (max 6)"). There is no
 overloading ("redeclaration of function"), no default arguments, and no
-varargs except built-in `Pr`. `self` is an ordinary first parameter.
+varargs. `self` is an ordinary first parameter.
 
 `fn main() int` is the entry point; its result is the process exit status.
 `fn main() void` (or `fn main()`) exits 0. Code executes only inside functions; the top
@@ -297,8 +303,7 @@ Evidence: `tests/cli_test.sh`, `tests/include_test.sh`,
 4. Included Lu files are headerless, like the main source.
 5. A missing or invalid include is an error and creates no output file.
 6. `tensor.h` is the only supported C header and requires the C backend.
-7. The `std/` namespace is a built-in no-op; `Pr`, `PrBits` and `dv` are
-   already available without it.
+7. The `std/` namespace is a built-in no-op.
 
 Evidence: `tests/include_test.sh`, `tests/language/good/12_incl.lu`,
 `14_include_diamond.lu`, `tests/language/bad/20_missing_incl.lu`,
@@ -310,15 +315,12 @@ Names below are available to Lu programs without a declaration.
 
 | Name | Signature / form | Semantics | Backends |
 |---|---|---|---|
-| `Pr` | `Pr(v, …)` | print values separated by spaces, then `\n` | both |
-| `PrBits` | `PrBits(v)` | binary digits, width = type width | both |
-| `dv` | `dv(&x)`, result `bool` | raw `read(0, &x, sizeof(T))`; true when bytes were read. **Not** text parsing (U-06) | both |
 | `Alloc` | `Alloc(n)`, result `ptr/T` | allocate `n` elements of `T` | both |
 | `Memset` | `Memset(p, byte, n)` | fill `n` bytes | both |
 | `Memcpy` | `Memcpy(dst, src, n)` | copy `n` bytes | both |
 | `Del` | `Del p` | free | both |
 | `syscall` | `syscall(nr, …)`, result `int64` | Linux syscall with at most 6 arguments | native; C backend through libc |
-| `Uios` | via `incl <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line` | both |
+| `Uios` | via `incl <Uios>` | `out`, `err`, `in`, `endl`, `<<`, `>>`, `get_line`, `read_int_raw` | both |
 | tensor functions | via `incl <tensor.h>` | `tensor_*`, `Tensor` | C only |
 
 `str` has no concatenation operator in Lu: `a + b` on `str` is a type error.
@@ -401,7 +403,7 @@ The CLI banner is `Lu Compiler`; no product release number is exposed.
 | U-02 | String interpolation is absent. |
 | U-03 | `auto` type inference is absent. |
 | U-04 | `Vector` and general C FFI are absent. |
-| U-06 | `dv` reads raw bytes, not text numbers; use `in` from Uios for text input. |
+| U-06 | With `incl <Uios>`, `in.read_int_raw(&x)` performs one read of up to four bytes into an `int`. It returns true if any bytes were read. Use `in >> x` for text. |
 | U-07 | Diagnostics have file/line/message, without column or structured hints. |
 | U-08 | Deep native recursion can exhaust the stack without a diagnostic. |
 | U-09 | Overflow, division by zero and expression evaluation order remain unspecified. |

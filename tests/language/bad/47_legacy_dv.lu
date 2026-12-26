@@ -1,0 +1,9 @@
+incl <Uios>
+
+fn main() int {
+    var n: int = 0
+    if dv(&n) {
+        ret 1
+    }
+    ret 0
+}

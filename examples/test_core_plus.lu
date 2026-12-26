@@ -1,3 +1,4 @@
+incl <Uios>
 
 struct Vec2 {
     pub x: int
@@ -14,25 +15,25 @@ fn add(a: int, b: int) int {
 
 fn main() int {
     var a: int = add(8, 4)
-    Pr(a)
+    out << a << endl
 
     var div: int = 8 / 2
-    Pr(div)
+    out << div << endl
 
     var arr: int[3] = [1, 2, 3]
-    Pr(arr[1])
+    out << arr[1] << endl
 
     var v: Vec2
     set v.x = 6
     set v.y = 7
     var total: int = v.sum()
-    Pr(total)
+    out << total << endl
 
     var p: ptr/Vec2 = Alloc(1)
     set p.x = 20
     set p.y = 22
     var ptotal: int = p.sum()
-    Pr(ptotal)
+    out << ptotal << endl
     Del p
     ret 0
 }

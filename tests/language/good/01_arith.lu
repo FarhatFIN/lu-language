@@ -1,3 +1,4 @@
+incl <Uios>
 
 incl <std/io>
 
@@ -29,7 +30,7 @@ fn main() int {
     var h: Hero
     set h.name = "Lu"
     set h.hp = clamp(120, 0, LIMIT)
-    Pr(h.name, h.hp)
+    out << h.name << " " << h.hp << endl
 
     var i: int = 0
     loop 3 {
@@ -37,16 +38,16 @@ fn main() int {
         if i == 2 {
             continue
         }
-        Pr(i)
+        out << i << endl
     }
 
     vid topics: str[2] = ["Арифметика", "Переменные"]
     for t in topics {
-        Pr(t)
+        out << t << endl
     }
 
     if "Арифметика" in topics {
-        Pr("найдено")
+        out << "найдено" << endl
     }
 
     var p: ptr/byte = Alloc(8)

@@ -1,3 +1,4 @@
+incl <Uios>
 
 // Loops for the native backend: for-each, nested loops, break and continue.
 // `continue` must still advance the counter in `loop N` and `for x in arr`.
@@ -21,7 +22,7 @@ fn main() int {
         }
         set sum = sum + x
     }
-    Pr(sum)
+    out << sum << endl
 
     var i: int = 0
     var hits: int = 0
@@ -40,7 +41,7 @@ fn main() int {
         }
         set hits = hits + 10
     }
-    Pr(hits)
+    out << hits << endl
 
     var total: int = 0
     for a in arr {
@@ -53,7 +54,7 @@ fn main() int {
             set total = total + a
         }
     }
-    Pr(total)
+    out << total << endl
 
     var n: int = 0
     loop 3 {
@@ -61,9 +62,9 @@ fn main() int {
         if n == 2 {
             continue
         }
-        Pr(n)
+        out << n << endl
     }
-    Pr(n)
+    out << n << endl
 
     var m: int = 0
     loop 5 {
@@ -72,7 +73,7 @@ fn main() int {
             break
         }
     }
-    Pr(m)
+    out << m << endl
 
     ret 0
 }

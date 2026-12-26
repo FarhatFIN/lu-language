@@ -9,8 +9,10 @@ Lu - компилируемый системный язык с явными ст
 внешнего ассемблера или линкера. Второй бэкенд выдаёт C11.
 
 ```lu
+incl <Uios>
+
 fn main() int {
-    Pr("Привет, Lu!")
+    out << "Привет, Lu!" << endl
     ret 0
 }
 ```
@@ -45,6 +47,8 @@ gcc -O2 -std=c11 /tmp/lu-demo.c -lm -o /tmp/lu-demo-c
 ## Основы языка
 
 ```lu
+incl <Uios>
+
 struct Counter {
     value: int
 
@@ -58,7 +62,7 @@ fn main() int {
     vid limit: int = 5
     var counter: Counter
     for i in 0..limit {
-        Pr(counter.add(i))
+        out << counter.add(i) << endl
     }
     ret 0
 }
@@ -104,8 +108,8 @@ fn main() int {
 }
 ```
 
-`out`, `err` и `in` работают на обоих бэкендах. Для простого вывода
-`Pr` доступен без библиотеки. `dv(&x)` читает бинарные байты; для текстовых
+`out`, `err` и `in` работают на обоих бэкендах.
+`in.read_int_raw(&x)` читает до четырёх байтов в `int`. Для текстовых
 чисел используйте `in >> x`. В выражении `x in values` то же слово
 `in` контекстно обозначает проверку вхождения.
 

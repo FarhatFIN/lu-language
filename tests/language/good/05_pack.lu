@@ -1,3 +1,4 @@
+incl <Uios>
 
 incl <std/io>
 
@@ -13,9 +14,9 @@ fn main() int {
     set f.mode = 3
     set f.code = 9
     if f.lit {
-        Pr("lit")
+        out << "lit" << endl
     }
-    Pr(int(f.mode), int(f.code))
-    PrBits(int(f.mode))
+    out << int(f.mode) << " " << int(f.code) << endl
+    out << int(f.mode) / 2 << int(f.mode) % 2 << endl
     ret 0
 }

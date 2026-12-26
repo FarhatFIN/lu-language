@@ -1,16 +1,4 @@
  
- 
-
- 
- 
- 
- 
- 
-
- 
- 
- 
- 
 
 #include "x86.h"
 #include <stdarg.h>
@@ -21,9 +9,6 @@
 __extension__ typedef unsigned __int128 u128;
 #endif
 
- 
- 
- 
 #define XV_PAGE       4096
 #define XV_BASE       0x400000ULL
 #define XV_CODE_OFF   0x1000
@@ -33,9 +18,6 @@ __extension__ typedef unsigned __int128 u128;
 #define XV_MAX_FIX    65536
 #define XV_MAX_ERR    20
 
- 
- 
- 
 typedef struct { unsigned char *p; int len, cap; } Buf;
 
 static void buf_put(Buf *b, const void *d, int n) {
@@ -55,9 +37,6 @@ static void buf_u8(Buf *b, int v)  { unsigned char c = (unsigned char)v; buf_put
 static void buf_i32(Buf *b, int32_t v) { buf_put(b, &v, 4); }
 static void buf_i64(Buf *b, int64_t v) { buf_put(b, &v, 8); }
 
- 
- 
- 
 typedef enum {
     TY_VOID, TY_INT, TY_I64, TY_BYTE, TY_BOOL, TY_STR, TY_PTR, TY_STRUCT, TY_FLOAT
 } TyKind;
@@ -111,9 +90,7 @@ static Type *mk_ptr(Type *base) {
     t->kind = TY_PTR;
     t->size = 8;
     t->base = base;
-     
- 
- 
+
     {
         const char *inner = base ? base->name : "void";
         size_t n = strlen(inner);
@@ -125,9 +102,6 @@ static Type *mk_ptr(Type *base) {
     return t;
 }
 
- 
- 
- 
 typedef struct {
     char  name[128];
     Type *ty;         
@@ -159,13 +133,6 @@ typedef struct {
 static Fn g_fns[256];
 static int g_nfns;
 
-typedef struct { char name[64]; int64_t val; } EnumConst;
-static EnumConst g_enums[256];
-static int g_nenums;
-
- 
- 
- 
 typedef struct {
     Buf code, data;
 
@@ -176,8 +143,7 @@ typedef struct {
     int  ncfix;
     struct { int at, doff; } dfix[XV_MAX_FIX];
     int  ndfix;
-     
- 
+
     struct { int at, doff; } gdfix[XV_MAX_FIX];
     int  ngdfix;
 
@@ -192,9 +158,6 @@ typedef struct {
     const char *src;
 } X;
 
- 
- 
- 
 static void xfail(X *x, int line, const char *fmt, ...) {
     x->failed = true;
     if (x->nerr >= XV_MAX_ERR) return;
@@ -210,14 +173,10 @@ static void xfail(X *x, int line, const char *fmt, ...) {
                         "use `luc -c` for the full language)\n");
 }
 
- 
- 
- 
 static void e8(X *x, int v)  { buf_u8(&x->code, v); }
 static void e32(X *x, int32_t v) { buf_i32(&x->code, v); }
 static void e64(X *x, int64_t v) { buf_i64(&x->code, v); }
 
- 
 static void rex_w(X *x, int r, int b) {
     e8(x, 0x48 | ((r & 8) ? 4 : 0) | ((b & 8) ? 1 : 0));
 }
@@ -235,7 +194,6 @@ static void modrm_rr(X *x, int reg, int rm) {
     e8(x, 0xC0 | ((reg & 7) << 3) | (rm & 7));
 }
 
- 
 static void i_mov_rax_imm(X *x, int64_t v) {
     if (v >= -2147483648LL && v <= 2147483647LL) {
         e8(x, 0x48); e8(x, 0xC7); e8(x, 0xC0); e32(x, (int32_t)v);
@@ -269,19 +227,13 @@ static void i_mov_mem_reg(X *x, int disp, int reg) {
     e8(x, 0x89);
     modrm_mem(x, reg, 5, disp);
 }
- 
 
- 
- 
- 
- 
 static void i_lea_mem(X *x, int reg, int disp) {
     rex_w(x, reg, 5);
     e8(x, 0x8D);
     modrm_mem(x, reg, 5, -disp);
 }
 
- 
 static void i_load_slot(X *x, int disp, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x0F); e8(x, 0xB6); modrm_mem(x, 0, 5, -disp);
@@ -325,7 +277,6 @@ static void i_load_slot_reg(X *x, int reg, int disp, Type *t) {
     }
 }
 
- 
 static void i_load_at_rax(X *x, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         e8(x, 0x0F); e8(x, 0xB6); e8(x, 0x00);
@@ -346,7 +297,6 @@ static void i_store_at_rcx(X *x, Type *t) {
     }
 }
 
- 
 static void i_add(X *x)  { e8(x, 0x48); e8(x, 0x01); e8(x, 0xC8); }
 static void i_sub(X *x)  { e8(x, 0x48); e8(x, 0x29); e8(x, 0xC8); }
 static void i_imul(X *x) { e8(x, 0x48); e8(x, 0x0F); e8(x, 0xAF); e8(x, 0xC1); }
@@ -364,9 +314,7 @@ static void i_mod_rax(X *x) { e8(x, 0x48); e8(x, 0x89); e8(x, 0xD0); }
 static void i_shl(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE0); }
 static void i_sar(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xF8); }
 static void i_shr(X *x) { e8(x, 0x48); e8(x, 0xD3); e8(x, 0xE8); }
- 
- 
- 
+
 static void i_cmp_rax_rcx(X *x) { e8(x, 0x48); e8(x, 0x39); e8(x, 0xC8); }
 static void i_setcc(X *x, int cc) {
     e8(x, 0x0F); e8(x, 0x90 | cc); e8(x, 0xC0);
@@ -375,8 +323,6 @@ static void i_setcc(X *x, int cc) {
 static void i_movzx_rax_al(X *x) { e8(x, 0x0F); e8(x, 0xB6); e8(x, 0xC0); }
 static void i_movsxd_rax_eax(X *x) { e8(x, 0x48); e8(x, 0x63); e8(x, 0xC0); }
 
- 
- 
 static bool imm32_ok(int64_t v) { return v >= -2147483648LL && v <= 2147483647LL; }
 static bool imm8_ok(int64_t v)  { return v >= -128 && v <= 127; }
 
@@ -394,7 +340,6 @@ static void i_or_rax_imm(X *x, int64_t v)  { i_alu_rax_imm(x, 1, 0x0D, v); }
 static void i_xor_rax_imm(X *x, int64_t v) { i_alu_rax_imm(x, 6, 0x35, v); }
 static void i_cmp_rax_imm(X *x, int64_t v) { i_alu_rax_imm(x, 7, 0x3D, v); }
 
- 
 static void i_imul_rax_imm(X *x, int64_t v) {
     if (imm8_ok(v)) {
         e8(x, 0x48); e8(x, 0x6B); e8(x, 0xC0); e8(x, (int)(v & 0xFF));
@@ -410,20 +355,16 @@ static void i_shl_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 4, v); }
 static void i_shr_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 5, v); }
 static void i_sar_rax_imm(X *x, int64_t v) { i_shift_rax_imm(x, 7, v); }
 
- 
 static void i_lea_rax_rcx_index(X *x, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x04); e8(x, (sb << 6) | 0x01);
 }
 
- 
 static void i_lea_rax_base_rcx(X *x, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x04); e8(x, (sb << 6) | 0x08);
 }
 
- 
- 
 static void i_lea_rax_reg_index(X *x, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     e8(x, 0x48 | ((idxreg & 8) ? 2 : 0));
@@ -431,10 +372,6 @@ static void i_lea_rax_reg_index(X *x, int idxreg, int scale) {
     e8(x, (sb << 6) | ((idxreg & 7) << 3));
 }
 
- 
- 
- 
- 
 static void i_lea_rcx_regs(X *x, int base, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     int mod = (base & 7) == 4 ? 2 : (base & 7) == 5 ? 1 : 0;
@@ -446,8 +383,6 @@ static void i_lea_rcx_regs(X *x, int base, int idxreg, int scale) {
     else if (mod == 1) e8(x, 0);
 }
 
- 
- 
 static void i_alu_reg_mem_sib(X *x, int digit, int dst, int base, int idxreg, int scale) {
     int sb = scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0;
     int mod = (base & 7) == 4 ? 2 : (base & 7) == 5 ? 1 : 0;
@@ -459,7 +394,6 @@ static void i_alu_reg_mem_sib(X *x, int digit, int dst, int base, int idxreg, in
     else if (mod == 1) e8(x, 0);
 }
 
- 
 static void i_alu_reg_mem_disp(X *x, int digit, int dst, int base, int32_t disp) {
     e8(x, 0x48 | ((dst & 8) ? 4 : 0) | ((base & 8) ? 1 : 0));
     e8(x, digit ? 0x2B : 0x03);
@@ -472,16 +406,12 @@ static void i_alu_reg_mem_disp(X *x, int digit, int dst, int base, int32_t disp)
     e32(x, disp);
 }
 
- 
 static void i_mov_reg_imm64(X *x, int reg, uint64_t v) {
     rex_w(x, 0, reg);
     e8(x, 0xB8 + (reg & 7));
     e64(x, (int64_t)v);
 }
  
-static void i_xor_reg_reg(X *x, int dst, int src) {
-    rex_w(x, src, dst); e8(x, 0x31); modrm_rr(x, src, dst);
-}
 static void i_sub_reg_reg(X *x, int dst, int src) {
     rex_w(x, src, dst); e8(x, 0x29); modrm_rr(x, src, dst);
 }
@@ -501,20 +431,8 @@ static void i_neg_reg(X *x, int reg) { rex_w(x, 0, reg); e8(x, 0xF7); modrm_rr(x
 static void i_sar_reg_imm(X *x, int reg, int imm) {
     rex_w(x, 0, reg); e8(x, 0xC1); modrm_rr(x, 7, reg); e8(x, imm & 0x3F);
 }
-static void i_not_reg(X *x, int reg) {
-    rex_w(x, 0, reg); e8(x, 0xF7); modrm_rr(x, 2, reg);
-}
- 
-static void i_mul_reg(X *x, int src) {
-    rex_w(x, 0, src); e8(x, 0xF7); modrm_rr(x, 4, src);
-}
- 
 static void i_imul_rax_reg(X *x, int src) {
     rex_w(x, 0, src); e8(x, 0xF7); modrm_rr(x, 5, src);
-}
- 
-static void i_imul_reg_imm(X *x, int reg, int64_t v) {
-    rex_w(x, reg, reg); e8(x, 0x69); modrm_rr(x, reg, reg); e32(x, (int32_t)v);
 }
  
 static void i_cmp_reg_reg(X *x, int a, int b) {
@@ -535,13 +453,9 @@ static void i_pop_reg(X *x, int reg) {
     e8(x, 0x58 + (reg & 7));
 }
 
- 
 enum { CC_E = 4, CC_NE = 5, CC_B = 2, CC_AE = 3, CC_L = 0xC, CC_GE = 0xD,
        CC_LE = 0xE, CC_G = 0xF };
 
- 
- 
- 
 static int new_label(X *x) {
     if (x->nlabels >= XV_MAX_LABEL) {
         xfail(x, 0, "program too complex: label table exhausted");
@@ -552,9 +466,7 @@ static int new_label(X *x) {
 static void place_label(X *x, int l) {
     if (l >= 0 && l < XV_MAX_LABEL) x->label_pos[l] = x->code.len;
 }
- 
- 
- 
+
 static void align_loop(X *x) {
     while (x->code.len % 16) e8(x, 0x90);
 }
@@ -576,9 +488,7 @@ static void add_dfx(X *x, int at, int doff) {
     x->dfix[x->ndfix].doff = doff;
     x->ndfix++;
 }
- 
- 
- 
+
 static void add_gdfx(X *x, int at, int doff) {
     if (x->ngdfix >= XV_MAX_FIX) {
         xfail(x, 0, "program too large: data relocations exhausted");
@@ -604,21 +514,18 @@ static void i_call(X *x, int l) {
 }
 static void i_syscall(X *x) { e8(x, 0x0F); e8(x, 0x05); }
 
- 
 static void i_lea_data(X *x, int doff) {
     e8(x, 0x48); e8(x, 0x8D); e8(x, 0x05);
     int at = x->code.len; e32(x, 0);
     add_dfx(x, at, doff);
 }
 
- 
 static void modrm_rip(X *x, int reg, int doff) {
     e8(x, ((reg & 7) << 3) | 5);
     int at = x->code.len; e32(x, 0);
     add_dfx(x, at, doff);
 }
 
- 
 static void i_load_data_reg(X *x, int reg, int doff, Type *t) {
     if (t->kind == TY_BOOL || t->kind == TY_BYTE) {
         rex_nw(x, reg, 0);
@@ -643,9 +550,6 @@ static void i_store_data_reg(X *x, int doff, Type *t, int reg) {
     }
 }
 
- 
- 
- 
 static void i_alu_slot_imm(X *x, bool global, int doff, Type *t,
                            int digit, int64_t v) {
     int bytes = (t->kind == TY_BOOL || t->kind == TY_BYTE) ? 1
@@ -687,9 +591,6 @@ static void i_dec_slot(X *x, bool global, int doff, Type *t) {
     else modrm_mem(x, 1, 5, -doff);
 }
 
- 
- 
- 
 static int data_align(X *x, int n) {
     while (x->data.len % n) buf_u8(&x->data, 0);
     return x->data.len;
@@ -710,9 +611,6 @@ static int data_str(X *x, const char *s) {
     return off;
 }
 
- 
- 
- 
 static int align8(int n)  { return (n + 7) & ~7; }
 static int align16(int n) { return (n + 15) & ~15; }
 
@@ -741,18 +639,6 @@ static Fn *add_fn(X *x, const char *name) {
     f->label = new_label(x);
     return f;
 }
-static bool find_enum(const char *name, int64_t *out) {
-    for (int i = 0; i < g_nenums; i++)
-        if (!strcmp(g_enums[i].name, name)) { if (out) *out = g_enums[i].val; return true; }
-    return false;
-}
-static void add_enum(X *x, const char *name, int64_t v) {
-    if (g_nenums >= 256) { xfail(x, 0, "too many enum constants"); return; }
-    snprintf(g_enums[g_nenums].name, sizeof g_enums[0].name, "%s", name);
-    g_enums[g_nenums].val = v;
-    g_nenums++;
-}
-static bool is_byte_like(Type *t) { return t && (t->kind == TY_BYTE || t->kind == TY_BOOL); }
 static bool is_ptr_like(Type *t) { return t && (t->kind == TY_PTR || t->kind == TY_STR); }
 
 static void scope_push(void) {
@@ -774,14 +660,6 @@ static Var *push_var(const char *name, Type *ty, bool is_array, int count, int o
     return v;
 }
 
- 
- 
-
- 
- 
- 
- 
- 
 #define XV_MAX_CACHE 4
 static const int CACHE_REGS[XV_MAX_CACHE] = { 12, 13, 14, 15 };
 
@@ -832,7 +710,7 @@ static void cache_walk(X *x, ASTNode *n, ASTNode *body) {
         Type *t = NULL;
         if (n->kind == NODE_PTR_DECL) {
             t = mk_ptr(type_from_name(x, n->type_name ? n->type_name : "byte"));
-        } else if (n->type_name && strcmp(n->type_name, "auto") != 0) {
+        } else if (n->type_name) {
             t = type_from_name(x, n->type_name);
         }
         if (scalar_reg_type(t) && !addr_taken_in(body, n->sval))
@@ -842,30 +720,17 @@ static void cache_walk(X *x, ASTNode *n, ASTNode *body) {
         cache_walk(x, n->children.items[i], body);
 }
 
- 
- 
- 
 static Type *type_from_name(X *x, const char *n) {
     if (!n || !*n) return &ty_int;
     if (!strcmp(n, "int")) return &ty_int;
-    if (!strcmp(n, "int64") || !strcmp(n, "long") || !strcmp(n, "u64")) return &ty_i64;
-    if (!strcmp(n, "byte") || !strcmp(n, "char") || !strcmp(n, "u8")) return &ty_byte;
+    if (!strcmp(n, "int64")) return &ty_i64;
+    if (!strcmp(n, "byte") || !strcmp(n, "char")) return &ty_byte;
     if (!strcmp(n, "bool")) return &ty_bool;
-    if (!strcmp(n, "str") || !strcmp(n, "string") || !strcmp(n, "id")) return &ty_str;
+    if (!strcmp(n, "str") || !strcmp(n, "string")) return &ty_str;
     if (!strcmp(n, "void")) return &ty_void;
-    if (!strcmp(n, "float") || !strcmp(n, "double") || !strcmp(n, "f32") || !strcmp(n, "f64"))
+    if (!strcmp(n, "float"))
         return &ty_float;
     if (!strncmp(n, "ptr/", 4)) return mk_ptr(type_from_name(x, n + 4));
-    size_t L = strlen(n);
-    if (L > 1 && n[L - 1] == '*') {
-        char b[128];
-        size_t k = L - 1;
-        if (k >= sizeof b) k = sizeof b - 1;
-        memcpy(b, n, k);
-        b[k] = '\0';
-        return mk_ptr(type_from_name(x, b));
-    }
-    if (n[0] == '?' || n[0] == '!') return type_from_name(x, n + 1);
     for (int i = 0; i < g_nstruct; i++)
         if (!strcmp(g_structs[i]->name, n)) return g_structs[i];
     xfail(x, 0, "unknown type '%s' in the native backend", n);
@@ -879,10 +744,6 @@ static Field *field_find(Type *st, const char *name) {
     return NULL;
 }
 
- 
- 
- 
- 
 static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
                            Type **ty_out, bool *array_out) {
     const char *dot = NULL;
@@ -923,9 +784,6 @@ static bool resolve_dotted(const char *name, Var **base_out, int *off_out,
     return true;
 }
 
- 
- 
- 
 static bool const_eval_expr(ASTNode *n, int64_t *out);
 
 static bool const_eval_expr(ASTNode *n, int64_t *out) {
@@ -933,11 +791,6 @@ static bool const_eval_expr(ASTNode *n, int64_t *out) {
     switch (n->kind) {
     case NODE_LITERAL_INT:  *out = n->ival; return true;
     case NODE_LITERAL_BOOL: *out = n->bval ? 1 : 0; return true;
-    case NODE_IDENT: {
-        int64_t v;
-        if (find_enum(n->sval, &v)) { *out = v; return true; }
-        return false;
-    }
     case NODE_EXPR_UNOP: {
         if (n->children.count < 1) return false;
         int64_t a;
@@ -974,19 +827,10 @@ static bool const_eval_expr(ASTNode *n, int64_t *out) {
         if (!strcmp(op, "||")) { *out = a || b; return true; }
         return false;
     }
-    case NODE_EXPR_TERNARY: {
-        if (n->children.count < 3) return false;
-        int64_t c;
-        if (!const_eval_expr(n->children.items[0], &c)) return false;
-        return const_eval_expr(n->children.items[c ? 1 : 2], out);
-    }
     default: return false;
     }
 }
 
- 
- 
- 
 static Type *etype(X *x, ASTNode *n);
 
 static Type *etype(X *x, ASTNode *n) {
@@ -995,7 +839,6 @@ static Type *etype(X *x, ASTNode *n) {
     case NODE_LITERAL_INT:   return &ty_int;
     case NODE_LITERAL_BOOL:  return &ty_bool;
     case NODE_LITERAL_STR:   return &ty_str;
-    case NODE_LITERAL_FLOAT: return &ty_float;
     case NODE_IDENT: {
         Var *v = find_var(n->sval);
         if (v) return v->is_array ? mk_ptr(v->ty) : v->ty;
@@ -1003,8 +846,6 @@ static Type *etype(X *x, ASTNode *n) {
             Var *b; int off; Type *t; bool arr;
             if (resolve_dotted(n->sval, &b, &off, &t, &arr)) return t;
         }
-        int64_t ev;
-        if (find_enum(n->sval, &ev)) return &ty_int;
         return &ty_int;
     }
     case NODE_EXPR_INDEX: {
@@ -1046,22 +887,13 @@ static Type *etype(X *x, ASTNode *n) {
     case NODE_EXPR_UNOP: {
         const char *op = n->op ? n->op : "-";
         if (!strcmp(op, "!")) return &ty_bool;
-        if (!strcmp(op, "sizeof")) return &ty_i64;
         if (!strncmp(op, "(cast:", 6)) return type_from_name(x, n->type_name);
         if (n->children.count < 1) return &ty_int;
         return etype(x, n->children.items[0]);
     }
-    case NODE_EXPR_TERNARY:
-        if (n->children.count < 3) return &ty_int;
-        return etype(x, n->children.items[1]);
     case NODE_FUNC_CALL: {
         Fn *f = find_fn(n->sval);
         return f ? f->ret : &ty_int;
-    }
-    case NODE_NEW_EXPR: {
-        Type *t = type_from_name(x, n->type_name ? n->type_name :
-                                    (n->sval ? n->sval : "int"));
-        return mk_ptr(t);
     }
     case NODE_ALLOC: {
         Type *t = type_from_name(x, n->type_name ? n->type_name : "byte");
@@ -1071,9 +903,6 @@ static Type *etype(X *x, ASTNode *n) {
     }
 }
 
- 
- 
- 
 static void gen_stmt(X *x, ASTNode *n);
 static void gen_expr(X *x, ASTNode *n);
 static void gen_addr(X *x, ASTNode *n);
@@ -1085,13 +914,11 @@ static void temp_store(X *x, int i) { i_mov_mem_reg(x, temp_disp(x, i), 0); }
 static void temp_load_rax(X *x, int i) { i_mov_reg_mem(x, 0, temp_disp(x, i)); }
 static void temp_load_rcx(X *x, int i) { i_mov_reg_mem(x, 1, temp_disp(x, i)); }
 
- 
 static void store_local_at(X *x, int off, int delta, Type *t) {
     i_lea_mem(x, 1, off - delta);
     i_store_at_rcx(x, t);
 }
 
- 
 static void zero_region(X *x, int off, int bytes) {
     if (bytes <= 0) return;
     int loop = new_label(x), done = new_label(x);
@@ -1107,9 +934,6 @@ static void zero_region(X *x, int off, int bytes) {
     place_label(x, done);
 }
 
- 
- 
- 
 static void gen_addr_base(X *x, ASTNode *n) {
     Type *t = etype(x, n);
     if (is_ptr_like(t)) gen_expr(x, n);
@@ -1145,8 +969,7 @@ static void gen_addr(X *x, ASTNode *n) {
         int esz = elem->size > 0 ? elem->size : 1;
 
         int t = x->temp_depth++;
-         
- 
+
         if (base->kind == NODE_IDENT && find_var(base->sval) &&
             (esz == 1 || esz == 2 || esz == 4 || esz == 8)) {
             Var *iv = idx->kind == NODE_IDENT ? find_var(idx->sval) : NULL;
@@ -1221,74 +1044,17 @@ static void gen_addr(X *x, ASTNode *n) {
     }
 }
 
- 
- 
- 
-static int g_true_off = -1, g_false_off = -1, g_nl_off = -1;
-
 static void call_fn_named(X *x, const char *name, int line) {
     Fn *f = find_fn(name);
     if (!f) { xfail(x, line, "runtime helper '%s' is missing", name); return; }
     i_call(x, f->label);
 }
 
-static void print_value(X *x, ASTNode *n) {
-    Type *t = etype(x, n);
-    gen_expr(x, n);
-    if (x->failed) return;
-    if (t->kind == TY_BOOL) {
-        int lf = new_label(x), le = new_label(x);
-        i_test_rax(x);
-        i_jcc(x, CC_E, lf);
-        i_lea_data(x, g_true_off);
-        i_mov_reg_reg(x, 7, 0);
-        call_fn_named(x, "lu_puts", n->line);
-        i_jmp(x, le);
-        place_label(x, lf);
-        i_lea_data(x, g_false_off);
-        i_mov_reg_reg(x, 7, 0);
-        call_fn_named(x, "lu_puts", n->line);
-        place_label(x, le);
-        return;
-    }
-    if (t->kind == TY_STR ||
-        (t->kind == TY_PTR && t->base &&
-         (t->base->kind == TY_BYTE || t->base->kind == TY_BOOL))) {
-         
-        i_mov_reg_reg(x, 7, 0);
-        call_fn_named(x, "lu_puts", n->line);
-        return;
-    }
-    if (t->kind == TY_PTR) {
-         
- 
-        i_mov_reg_reg(x, 7, 0);
-        call_fn_named(x, "lu_putn", n->line);
-        return;
-    }
-    if (t->kind == TY_STRUCT || t->kind == TY_VOID) {
-        xfail(x, n->line, "cannot print a value of this type natively");
-        return;
-    }
-    i_mov_reg_reg(x, 7, 0);
-    call_fn_named(x, "lu_putn", n->line);
-}
-
-static void emit_newline(X *x) {
-    i_lea_data(x, g_nl_off);
-    i_mov_reg_reg(x, 7, 0);
-    call_fn_named(x, "lu_puts", 0);
-}
-
- 
- 
- 
 static bool is_cmp_op(const char *op) {
     return !strcmp(op, "==") || !strcmp(op, "!=") || !strcmp(op, "<") ||
            !strcmp(op, "<=") || !strcmp(op, ">") || !strcmp(op, ">=");
 }
 
- 
 static int cmp_cc(const char *op) {
     if (!strcmp(op, "==")) return CC_E;
     if (!strcmp(op, "!=")) return CC_NE;
@@ -1311,7 +1077,6 @@ static int cc_inv(int cc) {
     }
 }
 
- 
 static bool leaf_imm(ASTNode *n, int64_t *out) {
     if (!n) return false;
     if (n->kind == NODE_LITERAL_INT) {
@@ -1326,8 +1091,6 @@ static bool leaf_imm(ASTNode *n, int64_t *out) {
     return false;
 }
 
- 
- 
 static bool leaf_to_reg(X *x, ASTNode *n, int reg) {
     if (!n) return false;
     if (n->kind == NODE_LITERAL_INT) {
@@ -1350,12 +1113,6 @@ static bool leaf_to_reg(X *x, ASTNode *n, int reg) {
     return false;
 }
 
- 
- 
- 
- 
- 
- 
 static bool signed_magic(uint64_t d, int *shift, uint64_t *magic) {
 #if defined(__SIZEOF_INT128__)
     for (int s = 0; s <= 62; s++) {
@@ -1372,9 +1129,6 @@ static bool signed_magic(uint64_t d, int *shift, uint64_t *magic) {
     return false;
 }
 
- 
- 
- 
 static bool gen_const_divmod(X *x, int64_t d, bool want_rem) {
     uint64_t dabs = d < 0 ? (uint64_t)(-(d + 1)) + 1 : (uint64_t)d;
     if (dabs < 2) return false;
@@ -1414,8 +1168,6 @@ static bool gen_const_divmod(X *x, int64_t d, bool want_rem) {
     return true;
 }
 
- 
- 
 static void gen_binop_from_rax(X *x, const char *op, Type *lt,
                                ASTNode *rhs, int scale, int line) {
     int64_t iv;
@@ -1480,8 +1232,6 @@ static void gen_binop(X *x, ASTNode *n) {
     ASTNode *lhs = n->children.items[0];
     ASTNode *rhs = n->children.items[1];
 
-     
- 
     if (!strcmp(op, "&&") || !strcmp(op, "||")) {
         bool is_and = !strcmp(op, "&&");
         int lexit = new_label(x), lend = new_label(x);
@@ -1515,9 +1265,6 @@ static void gen_binop(X *x, ASTNode *n) {
     x->temp_depth = t;
 }
 
- 
- 
- 
 static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
     if (!n || x->failed) return;
 
@@ -1532,8 +1279,7 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
         bool is_and = !strcmp(op, "&&");
         bool is_or  = !strcmp(op, "||");
         if (is_and || is_or) {
-             
- 
+
             if (jump_if_true != is_and) {
                 gen_cond_jump(x, n->children.items[0], target, jump_if_true);
                 gen_cond_jump(x, n->children.items[1], target, jump_if_true);
@@ -1552,7 +1298,6 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
             int64_t iv;
             int cc = cmp_cc(op);
 
-             
             Var *lv = lhs->kind == NODE_IDENT ? find_var(lhs->sval) : NULL;
             if (lv && lv->reg && !lv->is_array) {
                 Var *rv = rhs->kind == NODE_IDENT ? find_var(rhs->sval) : NULL;
@@ -1597,9 +1342,6 @@ static void gen_cond_jump(X *x, ASTNode *n, int target, bool jump_if_true) {
     i_jcc(x, jump_if_true ? CC_NE : CC_E, target);
 }
 
- 
- 
- 
 static const int SYSCALL_REGS[6] = { 7, 6, 2, 10, 8, 9 };   
 static const int CALL_REGS[6]    = { 7, 6, 2, 1, 8, 9 };    
 
@@ -1620,8 +1362,7 @@ static void eval_args(X *x, ASTNode *n, const int *regs) {
                 Var *lv = l->kind == NODE_IDENT ? find_var(l->sval) : NULL;
                 Var *rv = r->kind == NODE_IDENT ? find_var(r->sval) : NULL;
                 int64_t k = 0;
-                 
- 
+
                 if (lv && lv->reg && !lv->is_array && !is_ptr_like(lv->ty) &&
                     leaf_imm(r, &k) && imm32_ok(add ? k : -k)) {
                     i_mov_reg_reg(x, regs[0], lv->reg);
@@ -1657,7 +1398,7 @@ static void eval_args(X *x, ASTNode *n, const int *regs) {
 static void gen_call(X *x, ASTNode *n) {
     const char *name = n->sval ? n->sval : "";
 
-    if (!strcmp(name, "syscall") || !strcmp(name, "sys")) {
+    if (!strcmp(name, "syscall")) {
         if (n->children.count < 1) { xfail(x, n->line, "syscall() needs a syscall number"); return; }
         int base = x->temp_depth;
         int cnt = n->children.count;
@@ -1678,30 +1419,6 @@ static void gen_call(X *x, ASTNode *n) {
         return;
     }
 
-    if (!strcmp(name, "exit")) {
-        if (n->children.count >= 1) {
-            gen_expr(x, n->children.items[0]);
-            i_mov_reg_reg(x, 7, 0);
-        } else {
-            i_mov_reg_imm(x, 7, 0);
-        }
-        i_mov_reg_imm(x, 0, 60);
-        i_syscall(x);
-        return;
-    }
-
-     
-    if (!strcmp(name, "strlen")) {
-        if (n->children.count != 1) {
-            xfail(x, n->line, "strlen() takes exactly 1 argument");
-            return;
-        }
-        eval_args(x, n, CALL_REGS);
-        if (x->failed) return;
-        call_fn_named(x, "lu_strlen", n->line);
-        return;
-    }
-
     Fn *f = find_fn(name);
     if (!f) {
         xfail(x, n->line, "unknown function '%s' in the native backend", name);
@@ -1715,9 +1432,6 @@ static void gen_call(X *x, ASTNode *n) {
     i_call(x, f->label);
 }
 
- 
- 
- 
 static void gen_expr(X *x, ASTNode *n) {
     if (x->failed || !n) return;
 
@@ -1730,13 +1444,8 @@ static void gen_expr(X *x, ASTNode *n) {
         i_mov_rax_imm(x, n->bval ? 1 : 0);
         return;
 
-    case NODE_LITERAL_FLOAT:
-        xfail(x, n->line, "floating point is not supported by the native backend; use `luc -c`");
-        return;
-
     case NODE_LITERAL_STR: {
         const char *s = n->sval ? n->sval : "";
-        if (s[0] == '$' && s[1] == 'f') s += 2;
         int off = data_str(x, s);
         i_lea_data(x, off);
         return;
@@ -1745,8 +1454,6 @@ static void gen_expr(X *x, ASTNode *n) {
     case NODE_IDENT: {
         Var *v = find_var(n->sval);
         if (!v) {
-            int64_t ev;
-            if (find_enum(n->sval, &ev)) { i_mov_rax_imm(x, ev); return; }
             Var *b; int off; Type *t; bool arr;
             if (resolve_dotted(n->sval, &b, &off, &t, &arr)) {
                 gen_addr(x, n);               
@@ -1762,8 +1469,7 @@ static void gen_expr(X *x, ASTNode *n) {
             return;
         }
         if (v->reg) {
-             
- 
+
             i_store_slot_reg(x, v->off, v->ty, v->reg);
             i_lea_mem(x, 0, v->off);
             return;
@@ -1790,12 +1496,6 @@ static void gen_expr(X *x, ASTNode *n) {
         const char *op = n->op ? n->op : "-";
         if (n->children.count < 1) { xfail(x, n->line, "malformed unary expression"); return; }
 
-        if (!strcmp(op, "sizeof")) {
-            Type *t = n->type_name ? type_from_name(x, n->type_name)
-                                   : etype(x, n->children.items[0]);
-            i_mov_rax_imm(x, t->size);
-            return;
-        }
         if (!strncmp(op, "(cast:", 6)) {
             Type *t = type_from_name(x, n->type_name);
             gen_expr(x, n->children.items[0]);
@@ -1804,24 +1504,6 @@ static void gen_expr(X *x, ASTNode *n) {
             if (t->kind == TY_INT) { i_movsxd_rax_eax(x); return; }
             return;
         }
-        if (!strcmp(op, "++") || !strcmp(op, "--")) {
-            gen_addr(x, n->children.items[0]);
-            if (x->failed) return;
-            int t = x->temp_depth++;
-            temp_store(x, t);
-            i_load_at_rax(x, etype(x, n->children.items[0]));
-            i_mov_reg_reg(x, 1, 0);
-            i_mov_rax_imm(x, 1);
-            if (!strcmp(op, "++")) i_add(x); else i_sub(x);
-            i_mov_reg_reg(x, 2, 0);            
-            temp_load_rcx(x, t);               
-            i_mov_reg_reg(x, 0, 2);
-            i_store_at_rcx(x, etype(x, n->children.items[0]));
-            i_mov_reg_reg(x, 0, 2);
-            x->temp_depth = t;
-            return;
-        }
-
         gen_expr(x, n->children.items[0]);
         if (x->failed) return;
         if (!strcmp(op, "-")) { i_neg(x); return; }
@@ -1836,24 +1518,7 @@ static void gen_expr(X *x, ASTNode *n) {
         return;
     }
 
-    case NODE_EXPR_TERNARY: {
-        if (n->children.count < 3) { xfail(x, n->line, "malformed conditional expression"); return; }
-        int lelse = new_label(x), lend = new_label(x);
-        gen_cond_jump(x, n->children.items[0], lelse, false);
-        if (x->failed) return;
-        gen_expr(x, n->children.items[1]);
-        i_jmp(x, lend);
-        place_label(x, lelse);
-        gen_expr(x, n->children.items[2]);
-        place_label(x, lend);
-        return;
-    }
-
     case NODE_EXPR_INDEX: {
-        if (n->op && !strcmp(n->op, "slice")) {
-            xfail(x, n->line, "slices are not supported by the native backend");
-            return;
-        }
         gen_addr(x, n);
         if (x->failed) return;
         i_load_at_rax(x, etype(x, n));
@@ -1889,7 +1554,7 @@ static void gen_expr(X *x, ASTNode *n) {
     case NODE_ALLOC: {
          
         Type *t = type_from_name(x, n->type_name ? n->type_name : "byte");
-        if (n->children.count < 1) { xfail(x, n->line, "Alloc/ needs a count"); return; }
+        if (n->children.count < 1) { xfail(x, n->line, "Alloc needs a count"); return; }
         gen_expr(x, n->children.items[0]);
         if (x->failed) return;
         if (t->size != 1) {
@@ -1902,51 +1567,12 @@ static void gen_expr(X *x, ASTNode *n) {
         return;
     }
 
-    case NODE_NEW_EXPR: {
-        Type *t = type_from_name(x, n->type_name ? n->type_name
-                                                 : (n->sval ? n->sval : "int"));
-        i_mov_reg_imm(x, 7, t->size > 0 ? t->size : 8);
-        call_fn_named(x, "lu_alloc", n->line);
-        i_mov_reg_reg(x, 2, 0);                  
-        i_mov_reg_reg(x, 7, 0);
-        i_mov_reg_imm(x, 6, t->size > 0 ? t->size : 8);
-        i_mov_reg_imm(x, 2, 0);
-        call_fn_named(x, "lu_memset", n->line);   
-        i_mov_reg_reg(x, 0, 2);
-        return;
-    }
-
-    case NODE_FSTRING: {
-         
- 
-        int ok = 1;
-        for (int i = 0; i < n->children.count; i++) {
-            ASTNode *p = n->children.items[i];
-            if (!p || p->kind != NODE_LITERAL_STR) { ok = 0; break; }
-        }
-        if (!ok) {
-            xfail(x, n->line, "f-strings with interpolated values need `luc -c`");
-            return;
-        }
-        char buf[1024];
-        buf[0] = '\0';
-        for (int i = 0; i < n->children.count; i++)
-            strncat(buf, n->children.items[i]->sval ? n->children.items[i]->sval : "",
-                    sizeof(buf) - strlen(buf) - 1);
-        int off = data_str(x, buf);
-        i_lea_data(x, off);
-        return;
-    }
-
     default:
         xfail(x, n->line, "expression kind %d is not supported by the native backend", (int)n->kind);
         return;
     }
 }
 
- 
- 
- 
 static int decl_bytes(X *x, ASTNode *n) {
     if (n->kind == NODE_PTR_DECL) return 8;
     Type *t = type_from_name(x, n->type_name);
@@ -1971,7 +1597,6 @@ static int count_locals(X *x, ASTNode *n) {
     case NODE_PTR_DECL:
         return decl_bytes(x, n);
     case NODE_FUNC_DECL:
-    case NODE_ASYNC_FUNC:
         return 0;
     case NODE_LOOP:
         return 8 + count_locals(x, n->children.count > 1 ? n->children.items[1] : NULL);
@@ -1986,20 +1611,10 @@ static int count_locals(X *x, ASTNode *n) {
     return s;
 }
 
- 
- 
- 
 static void gen_var_decl(X *x, ASTNode *n) {
     Type *t;
     if (n->kind == NODE_PTR_DECL) {
         t = mk_ptr(type_from_name(x, n->type_name ? n->type_name : "byte"));
-    } else if (n->type_name && !strcmp(n->type_name, "auto")) {
-        if (n->children.count < 1) {
-            xfail(x, n->line, "'var %s' needs an initialiser so its type can be inferred",
-                  n->sval ? n->sval : "?");
-            return;
-        }
-        t = etype(x, n->children.items[0]);
     } else {
         t = type_from_name(x, n->type_name);
     }
@@ -2063,7 +1678,6 @@ static void gen_var_decl(X *x, ASTNode *n) {
     }
 }
 
- 
 static bool expr_is_pure(ASTNode *n) {
     if (!n) return true;
     switch (n->kind) {
@@ -2071,13 +1685,6 @@ static bool expr_is_pure(ASTNode *n) {
     case NODE_FUNC_CALL:
     case NODE_ALLOC:
     case NODE_FREE:
-    case NODE_SEND:
-    case NODE_RECV:
-    case NODE_CHAN_SEND:
-    case NODE_CHAN_RECV:
-    case NODE_THROW:
-    case NODE_AWAIT:
-    case NODE_SPAWN:
         return false;
     default:
         break;
@@ -2087,7 +1694,6 @@ static bool expr_is_pure(ASTNode *n) {
     return true;
 }
 
- 
 static bool same_ident(ASTNode *n, const char *name) {
     return n && n->kind == NODE_IDENT && n->sval && name &&
            !strcmp(n->sval, name);
@@ -2095,20 +1701,15 @@ static bool same_ident(ASTNode *n, const char *name) {
 
 static void gen_set(X *x, ASTNode *n) {
     if (!n->lhs) {
-        xfail(x, n->line, "assignment target could not be resolved natively "
-                          "(use `luc -c` if this is a class field)");
+        xfail(x, n->line, "assignment target could not be resolved natively");
         return;
     }
     if (n->children.count < 1) { xfail(x, n->line, "assignment without a value"); return; }
 
-    const char *op = n->op;
-    bool compound = op && *op;
     ASTNode *rhs = n->children.items[0];
     Var *lv = (n->lhs->kind == NODE_IDENT) ? find_var(n->lhs->sval) : NULL;
 
-     
- 
-    if (lv && !lv->is_array && !compound &&
+    if (lv && !lv->is_array &&
         rhs->kind == NODE_EXPR_BINOP && rhs->op && rhs->children.count >= 2) {
         const char *bop = rhs->op;
         bool add = !strcmp(bop, "+");
@@ -2147,10 +1748,7 @@ static void gen_set(X *x, ASTNode *n) {
                     return;
                 }
             }
-             
- 
- 
- 
+
             if (other && lv->reg && !is_ptr_like(lv->ty) &&
                 other->kind == NODE_EXPR_INDEX && other->children.count >= 2 &&
                 etype(x, other)->size == 8) {
@@ -2170,9 +1768,7 @@ static void gen_set(X *x, ASTNode *n) {
                     }
                 }
             }
-             
- 
- 
+
             if (other && lv->reg && !is_ptr_like(lv->ty) && expr_is_pure(other)) {
                 gen_expr(x, other);
                 if (x->failed) return;
@@ -2183,35 +1779,16 @@ static void gen_set(X *x, ASTNode *n) {
         }
     }
 
-     
- 
     if (lv && !lv->is_array) {
-        if (compound) {
-            if (lv->reg) i_mov_reg_reg(x, 0, lv->reg);
-            else if (lv->global) i_load_data_reg(x, 0, lv->off, lv->ty);
-            else i_load_slot(x, lv->off, lv->ty);
-            int scale = 1;
-            if (is_ptr_like(lv->ty) &&
-                (!strcmp(op, "+") || !strcmp(op, "-")))
-                scale = (lv->ty->base && lv->ty->base->size > 0)
-                        ? lv->ty->base->size : 1;
-            int t = x->temp_depth++;
-            gen_binop_from_rax(x, op, lv->ty, rhs, scale, n->line);
-            x->temp_depth = t;
-            if (x->failed) return;
-        } else {
-            gen_expr(x, rhs);
-            if (x->failed) return;
-        }
+        gen_expr(x, rhs);
+        if (x->failed) return;
         if (lv->reg) i_mov_reg_reg(x, lv->reg, 0);
         else if (lv->global) i_store_data_reg(x, lv->off, lv->ty, 0);
         else i_store_slot(x, lv->off, lv->ty);
         return;
     }
 
-     
- 
-    if (!compound && !lv && n->lhs->kind == NODE_EXPR_INDEX &&
+    if (!lv && n->lhs->kind == NODE_EXPR_INDEX &&
         n->lhs->children.count >= 2 && expr_is_pure(rhs)) {
         ASTNode *lb = n->lhs->children.items[0];
         ASTNode *li = n->lhs->children.items[1];
@@ -2247,42 +1824,10 @@ static void gen_set(X *x, ASTNode *n) {
     if (x->failed) { x->temp_depth = t0; return; }
     temp_store(x, t0);
 
-    if (!compound) {
-         
-        gen_expr(x, rhs);
-        if (x->failed) { x->temp_depth = t0; return; }
-        temp_load_rcx(x, t0);
-        x->temp_depth = t0;
-        i_store_at_rcx(x, t);
-        return;
-    }
-
-    int t1 = x->temp_depth++;
-    temp_load_rax(x, t0);
-    i_load_at_rax(x, t);
-    temp_store(x, t1);
-
     gen_expr(x, rhs);
     if (x->failed) { x->temp_depth = t0; return; }
-    int t2 = x->temp_depth++;
-    temp_store(x, t2);
-
-    temp_load_rax(x, t1);
-    temp_load_rcx(x, t2);
-    if (!strcmp(op, "+")) i_add(x);
-    else if (!strcmp(op, "-")) i_sub(x);
-    else if (!strcmp(op, "*")) i_imul(x);
-    else if (!strcmp(op, "/")) i_idiv(x);
-    else if (!strcmp(op, "%")) { i_idiv(x); i_mod_rax(x); }
-    else if (!strcmp(op, "&")) i_and(x);
-    else if (!strcmp(op, "|")) i_or(x);
-    else if (!strcmp(op, "^")) i_xor(x);
-    else if (!strcmp(op, "<<")) i_shl(x);
-    else if (!strcmp(op, ">>")) i_sar(x);
-    else xfail(x, n->line, "compound operator '%s' is not supported natively", op);
-    x->temp_depth = t0;
-
     temp_load_rcx(x, t0);
+    x->temp_depth = t0;
     i_store_at_rcx(x, t);
 }
 
@@ -2332,8 +1877,6 @@ static void gen_loop_count(X *x, ASTNode *n) {
     if (x->failed) return;
     i_store_slot(x, off, &ty_i64);
 
-     
- 
     int top = new_label(x), cont = new_label(x), end = new_label(x);
     align_loop(x);
     place_label(x, top);
@@ -2374,7 +1917,6 @@ static void gen_loop_each(X *x, ASTNode *n) {
     else i_lea_mem(x, 0, av->off);
     i_store_slot(x, off_idx, &ty_i64);    
 
-     
     int off_cnt = x->locals_used + 8;
     x->locals_used = off_cnt;
     i_mov_rax_imm(x, 0);
@@ -2388,7 +1930,6 @@ static void gen_loop_each(X *x, ASTNode *n) {
     i_cmp_rax_rcx(x);                     
     i_jcc(x, CC_LE, end);                 
 
-     
     i_load_slot(x, off_idx, &ty_i64);
     i_mov_reg_reg(x, 2, 0);               
     i_load_slot(x, off_cnt, &ty_i64);
@@ -2415,47 +1956,20 @@ static void gen_loop_each(X *x, ASTNode *n) {
     place_label(x, end);
 }
 
-static void gen_print(X *x, ASTNode *n) {
-    if (n->children.count == 0) { emit_newline(x); return; }
-    for (int i = 0; i < n->children.count; i++) {
-        if (i) {
-             
-            i_mov_rax_imm(x, 32);
-            i_mov_reg_reg(x, 7, 0);
-            call_fn_named(x, "lu_putc", n->line);
-        }
-        print_value(x, n->children.items[i]);
-    }
-    emit_newline(x);
-}
-
 static void gen_stmt(X *x, ASTNode *n) {
     if (x->failed || !n) return;
 
     switch (n->kind) {
     case NODE_PROGRAM:
-    case NODE_NAMESPACE:
-    case NODE_CLASS_BODY:
         scope_push();
         for (int i = 0; i < n->children.count; i++)
             gen_stmt(x, n->children.items[i]);
         scope_pop();
         return;
 
-    case NODE_LANG_DECL:
-    case NODE_IMPORT:
     case NODE_INCLUDE:
-    case NODE_MODE:
-    case NODE_DEF_CONFIG:
-    case NODE_OPT:
-    case NODE_ANNOT:
-    case NODE_DEFINE:
     case NODE_STRUCT_DECL:
-    case NODE_ENUM_DECL:
-    case NODE_UNION_DECL:
     case NODE_FUNC_DECL:
-    case NODE_ASYNC_FUNC:
-    case NODE_DEF_CONST:
         return;
 
     case NODE_VAR_DECL:
@@ -2481,14 +1995,6 @@ static void gen_stmt(X *x, ASTNode *n) {
 
     case NODE_LOOP_EACH:
         gen_loop_each(x, n);
-        return;
-
-    case NODE_PR:
-        gen_print(x, n);
-        return;
-
-    case NODE_TO:
-        if (n->children.count > 0) gen_stmt(x, n->children.items[0]);
         return;
 
     case NODE_RETURN: {
@@ -2521,12 +2027,11 @@ static void gen_stmt(X *x, ASTNode *n) {
         return;
 
     case NODE_FREE:
-         
- 
+
         return;
 
     case NODE_MEMSET: {
-        if (n->children.count < 3) { xfail(x, n->line, "MemSet/ needs 3 operands"); return; }
+        if (n->children.count < 3) { xfail(x, n->line, "Memset needs 3 operands"); return; }
         eval_args(x, n, CALL_REGS);
         if (x->failed) return;
         call_fn_named(x, "lu_memset", n->line);
@@ -2534,34 +2039,12 @@ static void gen_stmt(X *x, ASTNode *n) {
     }
 
     case NODE_MEMCPY: {
-        if (n->children.count < 3) { xfail(x, n->line, "MemCpy/ needs 3 operands"); return; }
+        if (n->children.count < 3) { xfail(x, n->line, "Memcpy needs 3 operands"); return; }
         eval_args(x, n, CALL_REGS);
         if (x->failed) return;
         call_fn_named(x, "lu_memcpy", n->line);
         return;
     }
-
-    case NODE_ASM_STMT: {
-        if (n->op && !strcmp(n->op, "raw")) {
-            for (int i = 0; i < n->children.count; i++) {
-                ASTNode *b = n->children.items[i];
-                if (b->kind != NODE_LITERAL_INT) {
-                    xfail(x, n->line, "raw { } accepts integer byte values only");
-                    return;
-                }
-                e8(x, (int)(b->ival & 0xFF));
-            }
-            return;
-        }
-        xfail(x, n->line, "asm { } takes assembler text, which the native backend "
-                          "cannot parse; use `luc -c`, or `raw { 0x.. }` for bytes");
-        return;
-    }
-
-    case NODE_BLOCK:
-        for (int i = 0; i < n->children.count; i++)
-            gen_stmt(x, n->children.items[i]);
-        return;
 
     default:
         xfail(x, n->line, "statement kind %d is not supported by the native backend",
@@ -2570,9 +2053,6 @@ static void gen_stmt(X *x, ASTNode *n) {
     }
 }
 
- 
- 
- 
 static Type *fn_param_type(X *x, ASTNode *p) {
     if (p->kind == NODE_PTR_DECL)
         return mk_ptr(type_from_name(x, p->type_name ? p->type_name : "byte"));
@@ -2600,7 +2080,6 @@ static void gen_function(X *x, ASTNode *fn) {
         return;
     }
 
-     
     int save_frame = x->frame;
     int save_locals = x->locals_used;
     int save_temps = x->temp_depth;
@@ -2612,7 +2091,6 @@ static void gen_function(X *x, ASTNode *fn) {
     int save_nregmap = g_nregmap;
     int save_nextreg = g_nextreg;
 
-     
     g_nregmap = 0;
     g_nextreg = 0;
     for (int i = 0; i < np; i++) {
@@ -2643,14 +2121,12 @@ static void gen_function(X *x, ASTNode *fn) {
 
     place_label(x, f->label);
 
-     
     e8(x, 0x55);                                   
     e8(x, 0x48); e8(x, 0x89); e8(x, 0xE5);         
     e8(x, 0x48); e8(x, 0x81); e8(x, 0xEC);         
     e32(x, frame);
     for (int i = 0; i < regs_used; i++) i_push_reg(x, CACHE_REGS[i]);
 
-     
     for (int i = 0; i < np; i++) {
         ASTNode *p = fn->children.items[i];
         Type *pt = fn_param_type(x, p);
@@ -2685,7 +2161,6 @@ static void gen_function(X *x, ASTNode *fn) {
     f->ret = save_ret;
 }
 
- 
 static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int label) {
     int save_frame = x->frame;
     int save_locals = x->locals_used;
@@ -2697,8 +2172,6 @@ static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int la
     int save_nregmap = g_nregmap;
     int save_nextreg = g_nextreg;
 
-     
- 
     g_nregmap = 0;
     g_nextreg = 0;
 
@@ -2740,9 +2213,6 @@ static void gen_synthetic(X *x, const char *name, ASTNode **stmts, int n, int la
     x->epilogue = save_epi;
 }
 
- 
- 
- 
 static void collect_structs(X *x, ASTNode *n) {
     if (!n) return;
     if (n->kind == NODE_STRUCT_DECL) {
@@ -2783,37 +2253,15 @@ static void collect_structs(X *x, ASTNode *n) {
         g_structs[g_nstruct++] = st;
         return;
     }
-    if (n->kind == NODE_FUNC_DECL || n->kind == NODE_ASYNC_FUNC) return;
+    if (n->kind == NODE_FUNC_DECL) return;
     for (int i = 0; i < n->children.count; i++)
         collect_structs(x, n->children.items[i]);
 }
 
-static void collect_enums(X *x, ASTNode *n) {
-    if (!n) return;
-    if (n->kind == NODE_ENUM_DECL) {
-        int64_t next = 0;
-        for (int i = 0; i < n->children.count; i++) {
-            ASTNode *m = n->children.items[i];
-            if (m->kind != NODE_IDENT) continue;
-            if (m->bval) next = m->ival;
-            add_enum(x, m->sval, next);
-            next++;
-        }
-        return;
-    }
-    if (n->kind == NODE_FUNC_DECL || n->kind == NODE_ASYNC_FUNC) return;
-    for (int i = 0; i < n->children.count; i++)
-        collect_enums(x, n->children.items[i]);
-}
-
 static void collect_funcs(X *x, ASTNode *n) {
     if (!n) return;
-    if (n->kind == NODE_FUNC_DECL || n->kind == NODE_ASYNC_FUNC) {
+    if (n->kind == NODE_FUNC_DECL) {
         if (!n->sval) return;
-        if (n->kind == NODE_ASYNC_FUNC) {
-            xfail(x, n->line, "async functions need `luc -c`");
-            return;
-        }
         Fn *f = add_fn(x, n->sval);
         f->ret = (n->type_name && *n->type_name) ? type_from_name(x, n->type_name) : &ty_void;
         int np = 0;
@@ -2851,7 +2299,6 @@ static void collect_globals(X *x, ASTNode *n) {
         int bytes = is_array ? (int)(count * t->size) : (t->size < 8 ? 8 : t->size);
         if (bytes <= 0) return;
 
-         
         int ninit = is_array ? n->children.count - 1 : n->children.count;
         for (int i = 0; i < ninit; i++) {
             const char *s = NULL;
@@ -2899,14 +2346,11 @@ static void collect_globals(X *x, ASTNode *n) {
         }
         return;
     }
-    if (n->kind == NODE_FUNC_DECL || n->kind == NODE_ASYNC_FUNC) return;
+    if (n->kind == NODE_FUNC_DECL) return;
     for (int i = 0; i < n->children.count; i++)
         collect_globals(x, n->children.items[i]);
 }
 
- 
- 
- 
 static void put16(unsigned char *p, int off, uint16_t v) { memcpy(p + off, &v, 2); }
 static void put32(unsigned char *p, int off, uint32_t v) { memcpy(p + off, &v, 4); }
 static void put64(unsigned char *p, int off, uint64_t v) { memcpy(p + off, &v, 8); }
@@ -2979,59 +2423,7 @@ static bool write_elf(X *x, const char *path, int entry_off) {
     return true;
 }
 
- 
- 
- 
 static const char *LU_PRELUDE =
-"fn lu_strlen(s: ptr/byte) int64 {\n"
-"    var i: int64 = 0\n"
-"    while s[i] != 0 {\n"
-"        i = i + 1\n"
-"    }\n"
-"    return i\n"
-"}\n"
-"\n"
-"fn lu_write(fd: int64, buf: ptr/byte, n: int64) int64 {\n"
-"    return syscall(1, fd, buf, n)\n"
-"}\n"
-"\n"
-"fn lu_puts(s: ptr/byte) void {\n"
-"    if s == 0 {\n"
-"        return\n"
-"    }\n"
-"    lu_write(1, s, lu_strlen(s))\n"
-"}\n"
-"\n"
-"fn lu_putc(ch: int64) void {\n"
-"    var b: byte[1]\n"
-"    b[0] = ch\n"
-"    lu_write(1, &b[0], 1)\n"
-"}\n"
-"\n"
-"fn lu_putn(v: int64) void {\n"
-"    var buf: byte[32]\n"
-"    var i: int64 = 32\n"
-"    var neg: bool = false\n"
-"    if v < 0 {\n"
-"        neg = true\n"
-"        v = 0 - v\n"
-"    }\n"
-"    if v == 0 {\n"
-"        i = i - 1\n"
-"        buf[i] = 48\n"
-"    }\n"
-"    while v > 0 {\n"
-"        i = i - 1\n"
-"        buf[i] = 48 + (v % 10)\n"
-"        v = v / 10\n"
-"    }\n"
-"    if neg {\n"
-"        i = i - 1\n"
-"        buf[i] = 45\n"
-"    }\n"
-"    lu_write(1, &buf[i], 32 - i)\n"
-"}\n"
-"\n"
 "fn lu_memset(p: ptr/byte, v: int64, n: int64) void {\n"
 "    var i: int64 = 0\n"
 "    while i < n {\n"
@@ -3051,19 +2443,12 @@ static const char *LU_PRELUDE =
 "fn lu_alloc(n: int64) ptr/byte {\n"
 "    var p: int64 = syscall(9, 0, n, 3, 34, 0 - 1, 0)\n"
 "    return p\n"
-"}\n"
-"\n"
-"fn lu_free(p: ptr/byte) void {\n"
-"    return\n"
 "}\n";
 
- 
- 
- 
 static bool merge_prelude(X *x, ASTNode *root) {
     Lexer *lx = lexer_new(LU_PRELUDE);
     int tokc = 0;
-    Token *toks = lexer_tokenize(lx, &tokc);
+    Token *toks = lexer_tokenize_lowered(lx, &tokc);
     lexer_free(lx);
     if (!toks) { xfail(x, 0, "cannot tokenise the runtime prelude"); return false; }
     ASTNode *pre = parse(toks, tokc);
@@ -3076,14 +2461,11 @@ static bool merge_prelude(X *x, ASTNode *root) {
     return true;
 }
 
- 
- 
- 
 bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     if (!root || !out_path) return false;
 
     types_init();
-    g_nstruct = g_nlocals = g_nscope = g_nglobals = g_nfns = g_nenums = 0;
+    g_nstruct = g_nlocals = g_nscope = g_nglobals = g_nfns = 0;
 
     X x;
     memset(&x, 0, sizeof x);
@@ -3095,22 +2477,15 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     if (x.failed) return false;
 
     collect_structs(&x, root);
-    collect_enums(&x, root);
     collect_funcs(&x, root);
     collect_globals(&x, root);
     if (x.failed) return false;
-
-     
-    g_true_off  = data_str(&x, "true");
-    g_false_off = data_str(&x, "false");
-    g_nl_off    = data_str(&x, "\n");
 
     int start_lbl = new_label(&x);
     place_label(&x, start_lbl);    
 
     Fn *user_main = find_fn("main");
 
-     
     ASTNode **top = calloc((size_t)root->children.count + 1, sizeof(ASTNode *));
     int ntop = 0;
     if (top) {
@@ -3118,19 +2493,8 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
             ASTNode *c = root->children.items[i];
             switch (c->kind) {
             case NODE_FUNC_DECL:
-            case NODE_ASYNC_FUNC:
             case NODE_STRUCT_DECL:
-            case NODE_ENUM_DECL:
-            case NODE_UNION_DECL:
-            case NODE_LANG_DECL:
-            case NODE_IMPORT:
             case NODE_INCLUDE:
-            case NODE_MODE:
-            case NODE_DEF_CONFIG:
-            case NODE_OPT:
-            case NODE_ANNOT:
-            case NODE_DEFINE:
-            case NODE_DEF_CONST:
                 break;
             case NODE_VAR_DECL:
             case NODE_PTR_DECL:
@@ -3145,7 +2509,6 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
 
     int top_lbl = new_label(&x);
 
-     
     if (user_main) {
         i_call(&x, top_lbl);
         i_call(&x, user_main->label);
@@ -3160,7 +2523,6 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
     gen_synthetic(&x, "__lu_top", top, ntop, top_lbl);
     free(top);
 
-     
     for (int i = 0; i < root->children.count; i++) {
         ASTNode *c = root->children.items[i];
         if (c->kind == NODE_FUNC_DECL) gen_function(&x, c);
@@ -3168,7 +2530,6 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
 
     if (x.failed) return false;
 
-     
     for (int i = 0; i < x.ncfix; i++) {
         int at = x.cfix[i].at;
         int lbl = x.cfix[i].lbl;
@@ -3178,7 +2539,6 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
         memcpy(x.code.p + at, &rel, 4);
     }
 
-     
     int data_off = (XV_CODE_OFF + x.code.len + XV_PAGE - 1) / XV_PAGE * XV_PAGE;
     uint64_t data_va = XV_BASE + (uint64_t)data_off;
     for (int i = 0; i < x.ndfix; i++) {
@@ -3189,7 +2549,6 @@ bool native_compile(ASTNode *root, const char *out_path, const char *src_name) {
         memcpy(x.code.p + at, &rel, 4);
     }
 
-     
     for (int i = 0; i < x.ngdfix; i++) {
         uint64_t val = data_va + (uint64_t)x.gdfix[i].doff;
         memcpy(x.data.p + x.gdfix[i].at, &val, sizeof val);

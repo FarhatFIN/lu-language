@@ -1,0 +1,14 @@
+incl <Uios>
+incl <string>
+
+fn main() int {
+    vid s: string = "Лу Lu"
+    out << s << " " << str_len(s) << " " << str_find(s, "Lu") << endl
+    out << str_starts_with(s, "Лу") << " " << str_ends_with(s, "Lu") << endl
+    out << str_contains(s, "lu") << " " << str_find(s, "Lua") << endl
+    out << str_is_empty("") << " " << str_len("") << " " << str_find("", "") << endl
+    out << str_ends_with("a", "ba") << " " << str_starts_with("ab", "abc") << endl
+    out << str_contains(s, "") << " " << str_ends_with("", "") << endl
+    out << str_count("aaaaa", "aa") << " " << str_count(s, "") << endl
+    ret 0
+}

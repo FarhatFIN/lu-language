@@ -1,10 +1,11 @@
+incl <Uios>
 
 fn main() int {
     var n: int = 0
-    if dv(&n) {
-        Pr("прочитано:", n)
+    if in.read_int_raw(&n) {
+        out << "прочитано:" << " " << n << endl
     } else {
-        Pr("конец ввода")
+        out << "конец ввода" << endl
     }
     ret 0
 }

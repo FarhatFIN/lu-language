@@ -1,0 +1,11 @@
+incl <Uios>
+
+fn main() int {
+    vid path: string = "src/main.lu"
+    if str_starts_with(path, "src/") && str_ends_with(path, ".lu") {
+        out << path << " (" << str_len(path) << " bytes)" << endl
+        out << "Extension starts at byte " << str_find(path, ".lu") << endl
+    }
+    out << "Occurrences of Lu: " << str_count("Lu and Lu", "Lu") << endl
+    ret 0
+}

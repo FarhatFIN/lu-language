@@ -1,3 +1,4 @@
+incl <Uios>
 
 fn fib(n: int) int {
     if n <= 1 {
@@ -19,18 +20,18 @@ fn fib(n: int) int {
 }
 
 fn main() int {
-    Pr("=== Lu demo: Fibonacci ===")
+    out << "=== Lu demo: Fibonacci ===" << endl
     var target: int = 8
     var value: int = fib(target)
-    Pr("fib(8) = ")
-    Pr(value)
+    out << "fib(8) = " << endl
+    out << value << endl
 
-    Pr("countdown")
+    out << "countdown" << endl
     var countdown: int = 3
     while countdown > 0 {
-        Pr(countdown)
+        out << countdown << endl
         set countdown = countdown - 1
     }
-    Pr("done")
+    out << "done" << endl
     ret 0
 }

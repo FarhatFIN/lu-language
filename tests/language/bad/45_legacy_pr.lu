@@ -1,0 +1,6 @@
+incl <Uios>
+
+fn main() int {
+    Pr(42)
+    ret 0
+}

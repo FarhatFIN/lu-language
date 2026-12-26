@@ -1,3 +1,4 @@
+incl <Uios>
 
 struct Counter {
     n: int
@@ -34,17 +35,17 @@ fn classify(x: int) str {
 
 fn note(x: int) void {
     if x > 0 {
-        Pr("positive")
+        out << "positive" << endl
     }
 }
 
 fn main() int {
     var c: Counter
-    Pr(c.bump(5))
-    Pr(c.sign())
-    Pr(classify(0))
-    Pr(classify(1))
-    Pr(classify(7))
+    out << c.bump(5) << endl
+    out << c.sign() << endl
+    out << classify(0) << endl
+    out << classify(1) << endl
+    out << classify(7) << endl
     note(3)
     ret 0
 }

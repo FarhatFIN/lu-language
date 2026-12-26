@@ -1,3 +1,4 @@
+incl <Uios>
 
 struct Point {
     pub x: int
@@ -16,30 +17,30 @@ fn max(a: int, b: int) int {
 }
 
 fn main() int {
-    Pr("=== Lu Compiler Test ===")
+    out << "=== Lu Compiler Test ===" << endl
 
     var n: int = 5
     set n = n + 3
-    Pr(n)
+    out << n << endl
 
     if n > 7 {
-        Pr("n is big")
+        out << "n is big" << endl
     } else if n == 7 {
-        Pr("n is seven")
+        out << "n is seven" << endl
     } else {
-        Pr("n is small")
+        out << "n is small" << endl
     }
 
     var sum: int = 0
     loop 4 {
         set sum = sum + 1
     }
-    Pr(sum)
+    out << sum << endl
 
     var p: ptr/int = Alloc(1)
     Memset(p, 0, 4)
     Del p
 
-    Pr("done")
+    out << "done" << endl
     ret 0
 }

@@ -1,3 +1,4 @@
+incl <Uios>
 // Comments may precede the first declaration.
  
 
@@ -8,8 +9,8 @@ fn main() int {
      
  
  
-    Pr(hex, binary, separated) // trailing comment
-    Pr(84 / 2)  
-    Pr(«Привет, Lu!»)
+    out << hex << " " << binary << " " << separated << endl // trailing comment
+    out << 84 / 2 << endl
+    out << «Привет, Lu!» << endl
     ret 0
 }

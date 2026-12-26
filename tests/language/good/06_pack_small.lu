@@ -1,3 +1,4 @@
+incl <Uios>
 
 incl <std/io>
 
@@ -9,7 +10,7 @@ fn main() int {
     var f: Small
     set f.lit = true
     if f.lit {
-        Pr("включено")
+        out << "включено" << endl
     }
     ret 0
 }
