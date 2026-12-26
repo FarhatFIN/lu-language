@@ -4,6 +4,13 @@
 
 Syntax highlighting, diagnostics, and build commands for Lu.
 
+Version 0.3.0 targets this repository's self-hosted `luc`. Diagnostics run
+`luc --check`: modules need no `main` and no C or ELF file is generated.
+While editing, a snapshot of unsaved text can still include sibling files;
+errors point to the original document and account for UTF-8 byte columns.
+Restricted Mode keeps highlighting and snippets but does not run the compiler.
+New snippets: `tostr` (explicit `string(...)`), `incstr`, and `loop`.
+
 ## Features
 
 - highlighting for Lu types, functions, `include`, `pack`, streams, and built-ins;
@@ -33,7 +40,7 @@ The extension finds `src/luc` when it exists in the workspace. Otherwise set:
 cd editors/vscode
 npm test
 npx @vscode/vsce package
-code --install-extension lu-language-0.2.0.vsix
+code --install-extension lu-language-0.3.0.vsix
 ```
 
 The VSIX does not contain the compiler. Configure it with `lu.compilerPath`.
@@ -43,7 +50,7 @@ The VSIX does not contain the compiler. Configure it with `lu.compilerPath`.
 | Key | Default | Purpose |
 |---|---|---|
 | `lu.compilerPath` | `luc` | Compiler path |
-| `lu.optimizationLevel` | `2` | `-O0` through `-O3` |
+| `lu.optimizationLevel` | `2` | C backend optimisation hint |
 | `lu.includePaths` | `[]` | Extra `LU_INCLUDE` directories |
 | `lu.diagnostics.enable` | `true` | Realtime checks for open Lu files |
 | `lu.diagnostics.debounceMs` | `350` | Delay after editing, in milliseconds |

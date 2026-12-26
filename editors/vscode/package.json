@@ -2,7 +2,7 @@
   "name": "lu-language",
   "displayName": "Lu Language",
   "description": "Language support, diagnostics, build and run commands for Lu.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "farhatfin",
   "license": "Apache-2.0",
   "repository": {
@@ -108,7 +108,7 @@
           "default": 2,
           "minimum": 0,
           "maximum": 3,
-          "description": "Optimization level passed to luc build commands.",
+          "description": "C backend optimisation hint (-O0 through -O3) accepted by luc.",
           "scope": "resource"
         },
         "lu.includePaths": {
@@ -135,6 +135,12 @@
           "scope": "resource"
         }
       }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Highlighting and snippets work in Restricted Mode. Compiler commands and automatic checks require a trusted workspace."
     }
   }
 }

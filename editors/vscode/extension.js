@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
+  byteColumnRange,
   expandVariables,
   mergeIncludePaths,
   outputPathFor,
@@ -84,6 +85,10 @@ function runProcess(executable, args, options) {
 
 function activeLuDocument() {
   const editor = vscode.window.activeTextEditor;
+  if (!vscode.workspace.isTrusted) {
+    vscode.window.showWarningMessage('Trust this workspace before running luc.');
+    return null;
+  }
   if (!editor || editor.document.languageId !== 'lu' || editor.document.uri.scheme !== 'file') {
     vscode.window.showWarningMessage('Open a saved Lu file first.');
     return null;
@@ -138,7 +143,8 @@ function refreshDiagnosticUri(uriKey) {
   }
 }
 
-function publishDiagnostics(document, cwd, checkedSourcePath, stderr, exitCode) {
+async function publishDiagnostics(document, cwd, checkedSourcePath, stderr, exitCode, stillCurrent = () => true) {
+  const files = new Map();
   const grouped = new Map();
   for (const line of stderr.split(/\r?\n/)) {
     const parsed = parseDiagnosticLine(line);
@@ -150,7 +156,25 @@ function publishDiagnostics(document, cwd, checkedSourcePath, stderr, exitCode) 
     const severity = parsed.severity === 'warning'
       ? vscode.DiagnosticSeverity.Warning
       : vscode.DiagnosticSeverity.Error;
-    const range = new vscode.Range(parsed.line, 0, parsed.line, Number.MAX_SAFE_INTEGER);
+    let [start, end] = [0, Number.MAX_SAFE_INTEGER];
+    if (parsed.byteColumn !== undefined) {
+      const open = vscode.workspace.textDocuments.find((item) => item.uri.toString() === key);
+      let text;
+      if (open && parsed.line < open.lineCount) {
+        text = open.lineAt(parsed.line).text;
+      } else if (!open) {
+        if (!files.has(key)) {
+          try {
+            files.set(key, (await fs.promises.readFile(uri.fsPath, 'utf8')).split(/\r?\n/));
+          } catch {
+            files.set(key, []);
+          }
+        }
+        text = files.get(key)[parsed.line];
+      }
+      if (text !== undefined) [start, end] = byteColumnRange(text, parsed.byteColumn);
+    }
+    const range = new vscode.Range(parsed.line, start, parsed.line, end);
     const diagnostic = new vscode.Diagnostic(range, parsed.message, severity);
     diagnostic.source = 'luc';
     if (!grouped.has(key)) {
@@ -169,6 +193,7 @@ function publishDiagnostics(document, cwd, checkedSourcePath, stderr, exitCode) 
     grouped.set(document.uri.toString(), { uri: document.uri, diagnostics: [diagnostic] });
   }
 
+  if (!stillCurrent()) return;
   clearDiagnosticsFor(document);
   if (grouped.size > 0) {
     diagnosticsBySource.set(document.uri.toString(), grouped);
@@ -189,33 +214,46 @@ function appendProcessOutput(title, result) {
 }
 
 async function checkDocument(document, interactive) {
-  if (document.languageId !== 'lu' || document.uri.scheme !== 'file') {
+  if (!vscode.workspace.isTrusted || document.languageId !== 'lu' || document.uri.scheme !== 'file') {
     return false;
   }
   const sourceKey = document.uri.toString();
   const generation = (checkGenerationBySource.get(sourceKey) || 0) + 1;
   checkGenerationBySource.set(sourceKey, generation);
 
-  const temporaryDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'lu-vscode-'));
-  const temporarySource = path.join(temporaryDirectory, path.basename(document.uri.fsPath));
-  const outputPath = path.join(temporaryDirectory, 'check.c');
-  await fs.promises.writeFile(temporarySource, document.getText(), 'utf8');
   const compiler = compilerFor(document);
   const cwd = path.dirname(document.uri.fsPath);
-  const args = ['-c', temporarySource, '-o', outputPath];
-  const result = await runProcess(compiler, args, {
-    cwd,
-    env: environmentFor(document)
-  });
-  await fs.promises.rm(temporaryDirectory, { recursive: true, force: true });
+  let checkedSourcePath = document.uri.fsPath;
+  let temporaryDirectory;
+  let result;
+  try {
+    // Use the real path when clean. For dirty text, luc also searches cwd
+    // for quoted/sibling includes; its diagnostics are mapped back below.
+    if (document.isDirty) {
+      const snapshot = document.getText();
+      temporaryDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'lu-vscode-'));
+      checkedSourcePath = path.join(temporaryDirectory, path.basename(document.uri.fsPath));
+      await fs.promises.writeFile(checkedSourcePath, snapshot, 'utf8');
+    }
+    result = await runProcess(compiler, ['--check', checkedSourcePath], {
+      cwd, env: environmentFor(document)
+    });
+  } catch (error) {
+    result = { code: null, error, stdout: '', stderr: '' };
+  } finally {
+    if (temporaryDirectory) {
+      await fs.promises.rm(temporaryDirectory, { recursive: true, force: true }).catch((error) =>
+        outputChannel.appendLine(`Cannot remove Lu diagnostic snapshot: ${error.message}`));
+    }
+  }
 
-  appendProcessOutput(`${compiler} -c ${document.uri.fsPath}`, result);
+  appendProcessOutput(`${compiler} --check ${document.uri.fsPath}`, result);
   if (checkGenerationBySource.get(sourceKey) !== generation) {
     return false;
   }
   if (result.error) {
     clearDiagnosticsFor(document);
-    const message = `Cannot start luc: ${result.error.message}`;
+    const message = `Lu check could not run: ${result.error.message}`;
     outputChannel.appendLine(message);
     if (interactive) {
       vscode.window.showErrorMessage(message);
@@ -224,7 +262,9 @@ async function checkDocument(document, interactive) {
     return false;
   }
 
-  publishDiagnostics(document, cwd, temporarySource, result.stderr, result.code);
+  const stillCurrent = () => checkGenerationBySource.get(sourceKey) === generation;
+  await publishDiagnostics(document, cwd, checkedSourcePath, result.stderr, result.code, stillCurrent);
+  if (!stillCurrent()) return false;
   if (interactive) {
     if (result.code === 0) {
       vscode.window.showInformationMessage('Lu check passed.');
@@ -273,7 +313,7 @@ async function buildDocument(backend) {
     outputChannel.show(true);
     return;
   }
-  publishDiagnostics(document, cwd, document.uri.fsPath, result.stderr, result.code);
+  await publishDiagnostics(document, cwd, document.uri.fsPath, result.stderr, result.code);
   if (result.code === 0) {
     vscode.window.showInformationMessage(
       backend === 'c' ? `C11 written to ${target.fsPath}` : `ELF written to ${target.fsPath}`

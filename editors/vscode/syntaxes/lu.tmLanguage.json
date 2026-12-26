@@ -41,7 +41,7 @@
           "patterns": [
             {
               "name": "constant.character.escape.lu",
-              "match": "\\\\[nt\"\\\\]"
+              "match": "\\\\."
             }
           ]
         },
@@ -52,7 +52,7 @@
           "patterns": [
             {
               "name": "constant.character.escape.lu",
-              "match": "\\\\[nt\\\\]"
+              "match": "\\\\."
             }
           ]
         }
@@ -120,7 +120,7 @@
         },
         {
           "name": "storage.type.primitive.lu",
-          "match": "\\b(?:byte|int|int64|bool|str|void)\\b"
+          "match": "\\b(?:byte|char|int|int64|bool|str|string|void)\\b"
         }
       ]
     },

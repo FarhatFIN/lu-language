@@ -3,6 +3,16 @@
 const path = require('node:path');
 
 function parseDiagnosticLine(line) {
+  // Prefer the two-coordinate form before the historical line-only format.
+  // Greedy path matching still permits drive letters, spaces and colons in names.
+  const located = line.match(/^(.*):(\d+):(\d+):\s*(error|warning):\s*(.+)$/i);
+  if (located) {
+    return {
+      file: located[1], line: Math.max(Number(located[2]) - 1, 0),
+      byteColumn: Math.max(Number(located[3]) - 1, 0),
+      severity: located[4].toLowerCase(), message: located[5].trim()
+    };
+  }
   const standard = line.match(/^(.*):(\d+):\s*(error|warning):\s*(.+)$/i);
   if (standard) {
     return {
@@ -26,6 +36,19 @@ function parseDiagnosticLine(line) {
   return null;
 }
 
+// luc counts UTF-8 bytes from 1, VS Code counts UTF-16 code units from 0.
+// A malformed or out-of-range byte offset snaps to a code point boundary.
+function byteColumnRange(text, column) {
+  let bytes = 0;
+  let start = 0;
+  for (const point of text) {
+    bytes += Buffer.byteLength(point, 'utf8');
+    if (column < bytes) return [start, start + point.length];
+    start += point.length;
+  }
+  return [start, start];
+}
+
 function expandVariables(value, workspaceFolder, fileDirname) {
   return value
     .replaceAll('${workspaceFolder}', workspaceFolder || '')
@@ -47,6 +70,7 @@ function outputPathFor(sourcePath, backend) {
 }
 
 module.exports = {
+  byteColumnRange,
   expandVariables,
   mergeIncludePaths,
   outputPathFor,

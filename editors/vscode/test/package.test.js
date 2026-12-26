@@ -41,7 +41,7 @@ test('package contains license and attribution notices', () => {
 
 test('manifest declares the current Lu file extension and commands', () => {
   const manifest = readJson('package.json');
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '0.3.0');
   assert.equal(manifest.contributes.configuration.properties['lu.diagnostics.debounceMs'].default, 350);
   assert.deepEqual(manifest.contributes.languages[0].extensions, ['.lu']);
   assert.deepEqual(

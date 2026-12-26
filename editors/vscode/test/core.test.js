@@ -59,3 +59,18 @@ test('derives native and C output paths', () => {
   assert.equal(outputPathFor('/repo/main.lu', 'n'), path.join('/repo', 'main'));
   assert.equal(outputPathFor('/repo/main.lu', 'c'), path.join('/repo', 'main.c'));
 });
+
+test('parses self-hosted compiler coordinates, not mistaking a column for a line', () => {
+  assert.deepEqual(parseDiagnosticLine('/tmp/Мой: путь/main.lu:3:27: error: implicit conversion'), {
+    file: '/tmp/Мой: путь/main.lu', line: 2, byteColumn: 26, severity: 'error', message: 'implicit conversion'
+  });
+});
+
+test('maps zero-based UTF-8 offsets to complete UTF-16 code points and end of line', () => {
+  const { byteColumnRange } = require('../src/core');
+  const line = 'aéЛ🚀!';
+  for (const [bytes, expected] of [[0,[0,1]],[1,[1,2]],[3,[2,3]],[5,[3,5]],[8,[3,5]],[9,[5,6]],[20,[6,6]]]) {
+    assert.deepEqual(byteColumnRange(line, bytes), expected);
+  }
+  assert.deepEqual(byteColumnRange('', 0), [0,0]);
+});
